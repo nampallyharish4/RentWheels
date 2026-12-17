@@ -1,7 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertCircle, MapPin } from 'lucide-react';
+import { AlertCircle, Calendar, MapPin } from 'lucide-react';
 import Card, { CardContent, CardHeader } from '../ui/Card';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
@@ -9,18 +9,29 @@ import SearchableLocationSelect from '../ui/SearchableLocationSelect';
 import VehicleImage from '../vehicles/VehicleImage';
 import { useBookingStore } from '../../store/bookingStore';
 import { useVehicleStore } from '../../store/vehicleStore';
+import { useAuthStore } from '../../store/authStore';
 import { format, addDays } from 'date-fns';
 import type { BookingFormData } from '../../types';
 import {
   calculateBookingCost,
   formatDailyRate,
 } from '../../utils/vehicleDisplay';
+import {
+  findConflictingBookings,
+  findNextAvailableDateRange,
+  formatSlotDateRange,
+  isBookingConflictError,
+  type VehicleBookingSlot,
+} from '../../utils/bookingDates';
 
 interface BookingFormProps {
   onSubmit: (data: BookingFormData) => void;
   dailyRate: number;
   defaultStartDate: string;
   defaultEndDate: string;
+  hasExplicitDateParams?: boolean;
+  bookedSlots?: VehicleBookingSlot[];
+  currentUserId?: string | null;
   isSubmitting?: boolean;
 }
 
@@ -379,13 +390,17 @@ export function BookingForm({
   dailyRate,
   defaultStartDate,
   defaultEndDate,
+  hasExplicitDateParams = false,
+  bookedSlots = [],
+  currentUserId = null,
   isSubmitting = false,
 }: BookingFormProps) {
   const {
     register,
     handleSubmit,
     watch,
-    formState: { errors },
+    setValue,
+    formState: { errors, dirtyFields },
     control,
   } = useForm<BookingFormData>({
     defaultValues: {
@@ -400,13 +415,65 @@ export function BookingForm({
   const startDate = watch('startDate');
   const endDate = watch('endDate');
 
+  useEffect(() => {
+    if (!hasExplicitDateParams && !dirtyFields.startDate && !dirtyFields.endDate) {
+      setValue('startDate', defaultStartDate, { shouldDirty: false });
+      setValue('endDate', defaultEndDate, { shouldDirty: false });
+    }
+  }, [
+    defaultStartDate,
+    defaultEndDate,
+    hasExplicitDateParams,
+    dirtyFields.startDate,
+    dirtyFields.endDate,
+    setValue,
+  ]);
+
   const cost = useMemo(
     () => calculateBookingCost(startDate, endDate, dailyRate),
     [startDate, endDate, dailyRate]
   );
 
+  const dateConflicts = useMemo(() => {
+    if (!cost.isValidRange) return [];
+    return findConflictingBookings(startDate, endDate, bookedSlots, currentUserId);
+  }, [cost.isValidRange, startDate, endDate, bookedSlots, currentUserId]);
+
+  const hasDateConflict = dateConflicts.length > 0;
+
+  const handleApplyNextAvailableDates = () => {
+    const duration = Math.max(1, cost.days || 1);
+    const next = findNextAvailableDateRange(
+      bookedSlots,
+      today,
+      duration,
+      currentUserId
+    );
+    setValue('startDate', next.startDate, { shouldDirty: true, shouldValidate: true });
+    setValue('endDate', next.endDate, { shouldDirty: true, shouldValidate: true });
+  };
+
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+      {bookedSlots.length > 0 && (
+        <div className="rounded-sm border border-secondary-200 bg-[#F7F7F8] p-3 text-xs text-secondary-700">
+          <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-secondary-600 mb-1.5">
+            <Calendar size={13} className="text-primary-600 flex-shrink-0" />
+            <span>Already Reserved Dates</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {bookedSlots.map((slot) => (
+              <span
+                key={slot.id}
+                className="inline-block rounded-sm border border-secondary-200 bg-white px-2 py-0.5 font-medium text-secondary-800 tabular-nums"
+              >
+                {formatSlotDateRange(slot.startDate, slot.endDate)}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Input
           label="Start Date"
@@ -431,6 +498,31 @@ export function BookingForm({
         <div className="flex items-start gap-2 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
           <span>{cost.errorMessage}</span>
+        </div>
+      )}
+
+      {hasDateConflict && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <div className="flex items-start gap-2">
+            <AlertCircle size={16} className="mt-0.5 flex-shrink-0 text-amber-700" />
+            <span>
+              Selected dates overlap an existing booking (
+              {formatSlotDateRange(
+                dateConflicts[0].startDate,
+                dateConflicts[0].endDate
+              )}
+              ).
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleApplyNextAvailableDates}
+            className="whitespace-nowrap flex-shrink-0"
+          >
+            Use Next Available
+          </Button>
         </div>
       )}
 
@@ -483,7 +575,7 @@ export function BookingForm({
         type="submit"
         size="lg"
         isLoading={isSubmitting}
-        disabled={isSubmitting || !cost.isValidRange}
+        disabled={isSubmitting || !cost.isValidRange || hasDateConflict}
         fullWidth
       >
         {isSubmitting ? 'Creating Booking...' : 'Proceed to Payment'}
@@ -496,15 +588,52 @@ const BookingFormComponent: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { selectedVehicle } = useVehicleStore();
-  const { setBookingFormData, vehicleId, createBooking } = useBookingStore();
+  const { profile } = useAuthStore();
+  const {
+    setBookingFormData,
+    vehicleId,
+    createBooking,
+    vehicleBookedSlots,
+    fetchVehicleBookedSlots,
+  } = useBookingStore();
 
   const [isBookingLoading, setIsBookingLoading] = React.useState(false);
   const [bookingError, setBookingError] = React.useState<string | null>(null);
 
-  const defaultStartDate =
-    searchParams.get('startDate') || format(new Date(), 'yyyy-MM-dd');
-  const defaultEndDate =
-    searchParams.get('endDate') || format(addDays(new Date(), 1), 'yyyy-MM-dd');
+  const activeVehicleId = vehicleId || selectedVehicle?.id || '';
+
+  useEffect(() => {
+    if (activeVehicleId) {
+      void fetchVehicleBookedSlots(activeVehicleId);
+    }
+  }, [activeVehicleId, fetchVehicleBookedSlots]);
+
+  const paramStartDate = searchParams.get('startDate');
+  const paramEndDate = searchParams.get('endDate');
+  const hasExplicitDateParams = Boolean(paramStartDate || paramEndDate);
+
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const suggestedRange = useMemo(() => {
+    if (hasExplicitDateParams) {
+      return {
+        startDate: paramStartDate || today,
+        endDate: paramEndDate || format(addDays(new Date(), 1), 'yyyy-MM-dd'),
+      };
+    }
+    return findNextAvailableDateRange(
+      vehicleBookedSlots,
+      today,
+      1,
+      profile?.id ?? null
+    );
+  }, [
+    hasExplicitDateParams,
+    paramStartDate,
+    paramEndDate,
+    today,
+    vehicleBookedSlots,
+    profile?.id,
+  ]);
 
   const onSubmit = async (data: BookingFormData) => {
     const resolvedVehicleId = vehicleId || selectedVehicle?.id;
@@ -525,7 +654,9 @@ const BookingFormComponent: React.FC = () => {
       );
       navigate(`/booking/payment/${bookingId}`);
     } catch (error) {
-      console.error('Failed to create booking', error);
+      if (!isBookingConflictError(error)) {
+        console.error('Failed to create booking', error);
+      }
       setBookingError((error as Error).message);
     } finally {
       setIsBookingLoading(false);
@@ -578,8 +709,11 @@ const BookingFormComponent: React.FC = () => {
         <BookingForm
           onSubmit={onSubmit}
           dailyRate={selectedVehicle.dailyRate}
-          defaultStartDate={defaultStartDate}
-          defaultEndDate={defaultEndDate}
+          defaultStartDate={suggestedRange.startDate}
+          defaultEndDate={suggestedRange.endDate}
+          hasExplicitDateParams={hasExplicitDateParams}
+          bookedSlots={vehicleBookedSlots}
+          currentUserId={profile?.id ?? null}
           isSubmitting={isBookingLoading}
         />
       </CardContent>

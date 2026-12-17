@@ -8,11 +8,21 @@ import type {
   Vehicle,
   UserProfile,
 } from '../types/index';
-import { differenceInDays } from 'date-fns';
 import {
+  calculateBookingCost,
   isValidUuid,
   normalizeCatalogVehicleId,
 } from '../utils/vehicleDisplay';
+import {
+  BookingConflictError,
+  doBookingRangesOverlap,
+  findConflictingBookings,
+  formatSlotDateRange,
+  getActiveVehicleBookings,
+  isBookingConflictError,
+  isReusableOwnPendingDraft,
+  type VehicleBookingSlot,
+} from '../utils/bookingDates';
 
 // Define the expected structure of the raw data from the ownerBookings select query
 // Use snake_case for properties matching the Supabase response
@@ -77,6 +87,8 @@ interface BookingState {
   ownerBookings: BookingWithVehicleDetails[]; // Bookings for owner's vehicles (using the extended type)
   currentBooking: BookingWithVehicleDetails | null; // Use extended type for current booking details
   selectedBookingDetails: BookingWithVehicleDetails | null; // For confirmation page
+  vehicleBookedSlots: VehicleBookingSlot[];
+  isVehicleSlotsLoading: boolean;
   isLoading: boolean;
   isDetailsLoading: boolean;
   error: string | null;
@@ -88,6 +100,7 @@ interface BookingState {
 
   // Booking actions
   fetchUserBookings: () => Promise<void>;
+  fetchVehicleBookedSlots: (vehicleId: string) => Promise<VehicleBookingSlot[]>;
   fetchBookingById: (id: string) => Promise<void>;
   fetchBookingWithVehicleDetails: (bookingId: string) => Promise<void>; // New action
   createBooking: (
@@ -129,6 +142,8 @@ export const useBookingStore = create<BookingState>((set, get) => ({
   ownerBookings: [],
   currentBooking: null,
   selectedBookingDetails: null,
+  vehicleBookedSlots: [],
+  isVehicleSlotsLoading: false,
   isLoading: false,
   isDetailsLoading: false,
   error: null,
@@ -205,6 +220,50 @@ export const useBookingStore = create<BookingState>((set, get) => ({
       set({ error: (error as Error).message });
     } finally {
       set({ isLoading: false });
+    }
+  },
+
+  fetchVehicleBookedSlots: async (vehicleId: string) => {
+    const normalizedVehicleId = normalizeCatalogVehicleId(vehicleId);
+    if (!isValidUuid(normalizedVehicleId)) {
+      set({ vehicleBookedSlots: [], isVehicleSlotsLoading: false });
+      return [];
+    }
+
+    set({ isVehicleSlotsLoading: true });
+    try {
+      const currentUserId = useAuthStore.getState().profile?.id ?? null;
+      const { data, error } = await supabase
+        .from('bookings')
+        .select('id, user_id, start_date, end_date, status, owner_decision, payment_id')
+        .eq('vehicle_id', normalizedVehicleId)
+        .neq('status', 'cancelled');
+
+      if (error) {
+        set({ vehicleBookedSlots: [] });
+        return [];
+      }
+
+      const rawSlots: VehicleBookingSlot[] = ((data ?? []) as Array<
+        Record<string, unknown>
+      >).map((row) => ({
+        id: String(row.id),
+        userId: String(row.user_id),
+        startDate: String(row.start_date),
+        endDate: String(row.end_date),
+        status: String(row.status || 'pending'),
+        ownerDecision:
+          (row.owner_decision as string | null | undefined) ?? 'pending',
+        paymentId: (row.payment_id as string | null | undefined) ?? null,
+      }));
+
+      const activeSlots = getActiveVehicleBookings(rawSlots, currentUserId, {
+        includeOwnUnpaidDrafts: false,
+      });
+      set({ vehicleBookedSlots: activeSlots });
+      return activeSlots;
+    } finally {
+      set({ isVehicleSlotsLoading: false });
     }
   },
 
@@ -292,41 +351,100 @@ export const useBookingStore = create<BookingState>((set, get) => ({
         );
       }
 
+      const cost = calculateBookingCost(
+        booking.startDate,
+        booking.endDate,
+        dailyRate
+      );
+      if (!cost.isValidRange) {
+        throw new BookingConflictError(
+          cost.errorMessage || 'Please enter valid booking dates.'
+        );
+      }
+
       set({ isLoading: true, error: null });
 
-      const startDate = new Date(booking.startDate);
-      const endDate = new Date(booking.endDate);
-
       // --- Booking Conflict Check ---
-      const { data: conflictingBookings, error: conflictError } = await supabase
+      const { data: existingRows, error: conflictError } = await supabase
         .from('bookings')
-        .select('id, start_date, end_date, status')
+        .select('id, user_id, start_date, end_date, status, owner_decision, payment_id')
         .eq('vehicle_id', normalizedVehicleId)
-        .neq('status', 'cancelled') // Exclude cancelled bookings
-        .or(
-          `and(start_date.lte.${endDate.toISOString()},end_date.gte.${startDate.toISOString()})`
-        );
+        .neq('status', 'cancelled');
 
       if (conflictError) {
         console.error('[createBooking] Conflict check error:', conflictError);
         throw conflictError;
       }
 
-      if (conflictingBookings && conflictingBookings.length > 0) {
-        // Found conflicting bookings
-        console.warn(
-          '[createBooking] Booking conflict found:',
-          conflictingBookings
+      const allSlots: VehicleBookingSlot[] = ((existingRows ?? []) as Array<
+        Record<string, unknown>
+      >).map((row) => ({
+        id: String(row.id),
+        userId: String(row.user_id),
+        startDate: String(row.start_date),
+        endDate: String(row.end_date),
+        status: String(row.status || 'pending'),
+        ownerDecision:
+          (row.owner_decision as string | null | undefined) ?? 'pending',
+        paymentId: (row.payment_id as string | null | undefined) ?? null,
+      }));
+
+      const conflicts = findConflictingBookings(
+        booking.startDate,
+        booking.endDate,
+        allSlots,
+        profileId
+      );
+
+      if (conflicts.length > 0) {
+        const conflictSummary = formatSlotDateRange(
+          conflicts[0].startDate,
+          conflicts[0].endDate
         );
-        throw new Error(
-          'This vehicle is already booked for some of the selected dates.'
+        set({
+          vehicleBookedSlots: getActiveVehicleBookings(allSlots, profileId),
+        });
+        throw new BookingConflictError(
+          `This vehicle is already booked for ${conflictSummary}. Please select different dates.`,
+          conflicts
         );
       }
       // --- End Booking Conflict Check ---
 
-      // Calculate total price
-      const days = Math.max(1, differenceInDays(endDate, startDate));
-      const totalPrice = days * dailyRate;
+      const totalPrice = cost.totalPrice;
+
+      // Reuse an overlapping unpaid pending checkout draft belonging to the same user
+      const reusableDraft = allSlots.find(
+        (slot) =>
+          isReusableOwnPendingDraft(slot, profileId) &&
+          doBookingRangesOverlap(
+            booking.startDate,
+            booking.endDate,
+            slot.startDate,
+            slot.endDate
+          )
+      );
+
+      if (reusableDraft) {
+        const { data: updatedDraft, error: updateDraftError } = await supabase
+          .from('bookings')
+          .update({
+            start_date: booking.startDate,
+            end_date: booking.endDate,
+            total_price: totalPrice,
+            pickup_address: booking.pickupAddress,
+            dropoff_address: booking.dropoffAddress,
+            owner_decision: 'pending',
+          })
+          .eq('id', reusableDraft.id)
+          .select()
+          .single();
+
+        if (!updateDraftError && updatedDraft?.id) {
+          void get().fetchUserBookings();
+          return updatedDraft.id as string;
+        }
+      }
 
       // Create booking
       const bookingData = {
@@ -352,18 +470,17 @@ export const useBookingStore = create<BookingState>((set, get) => ({
         throw error;
       }
 
-      // Assuming the insert was successful, the created booking object should be in `data`
       if (data) {
-        // You might want to add the new booking to the state, or refetch all bookings
-        // Refetching is simpler for now to ensure consistency
-        get().fetchUserBookings();
-        return data.id; // Return the ID of the newly created booking
+        void get().fetchUserBookings();
+        return data.id;
       }
-      throw new Error('Booking creation failed.'); // Should not happen if data is present
+      throw new Error('Booking creation failed.');
     } catch (error) {
-      console.error('[createBooking] Catch error:', error);
+      if (!isBookingConflictError(error)) {
+        console.error('[createBooking] Unexpected error:', error);
+      }
       set({ error: (error as Error).message });
-      throw error; // Re-throw to be caught by the component
+      throw error;
     } finally {
       set({ isLoading: false });
     }
