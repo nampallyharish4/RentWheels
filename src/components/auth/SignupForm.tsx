@@ -39,7 +39,7 @@ const SignupForm: React.FC = () => {
       if (redirectTo) {
         navigate(redirectTo, { state: { fromSignup: true } });
       }
-    } catch (err) {
+    } catch {
       // Error is handled by the store
     }
   };

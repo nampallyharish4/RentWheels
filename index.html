@@ -5,11 +5,58 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>RentWheels - Vehicle Rental System</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <meta name="description" content="A web-based vehicle rental management system for browsing, booking, and managing car and bike rentals." />
+    <meta property="og:title" content="RentWheels - Vehicle Rental System" />
+    <meta property="og:description" content="A web-based vehicle rental management system for browsing, booking, and managing car and bike rentals." />
+    <script>
+      (function () {
+        function ensureWritableFetch(target, boundFallback) {
+          if (!target) return;
+          var desc = Object.getOwnPropertyDescriptor(target, 'fetch');
+          if (desc && desc.configurable && desc.get && !desc.set) {
+            var overrideFetch = null;
+            var origGet = desc.get;
+            Object.defineProperty(target, 'fetch', {
+              configurable: true,
+              enumerable: desc.enumerable,
+              get: function () {
+                return overrideFetch !== null ? overrideFetch : origGet.call(this);
+              },
+              set: function (fn) {
+                overrideFetch = fn;
+              },
+            });
+          } else if (!desc && boundFallback && target === window) {
+            Object.defineProperty(target, 'fetch', {
+              configurable: true,
+              enumerable: true,
+              writable: true,
+              value: boundFallback,
+            });
+          }
+        }
+        try {
+          var currentFetch =
+            typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
+          ensureWritableFetch(window.Window && window.Window.prototype);
+          ensureWritableFetch(Object.getPrototypeOf(window));
+          ensureWritableFetch(window, currentFetch);
+          if (typeof globalThis !== 'undefined' && globalThis !== window) {
+            ensureWritableFetch(globalThis, currentFetch);
+          }
+        } catch (e) {
+          // Ignore if non-configurable
+        }
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
   </head>
-  <body>
+  <body class="bg-[#F7F7F8] text-secondary-900 antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

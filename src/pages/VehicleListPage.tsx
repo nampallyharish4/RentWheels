@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useVehicleStore } from '../store/vehicleStore';
 import { useAuthStore } from '../store/authStore';
 import Button from '../components/ui/Button';
@@ -12,38 +12,46 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import type { Vehicle } from '../types';
-import Card, { CardContent } from '../components/ui/Card'; // For consistency if needed
-import ConfirmationModal from '../components/ui/ConfirmationModal'; // Import the modal
+import Card, { CardContent } from '../components/ui/Card';
+import ConfirmationModal from '../components/ui/ConfirmationModal';
+import VehicleImage from '../components/vehicles/VehicleImage';
+import { formatDailyRate } from '../utils/vehicleDisplay';
 
 const VehicleListPage: React.FC = () => {
-  const { user } = useAuthStore();
+  const { user, profile } = useAuthStore();
   const {
     userListedVehicles,
     fetchUserListedVehicles,
     isLoading,
-    error: storeError, // Renamed to avoid conflict with local error state
+    error: storeError,
     deleteVehicle,
   } = useVehicleStore();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [vehicleToDelete, setVehicleToDelete] = useState<Vehicle | null>(null);
-  const [pageError, setPageError] = useState<string | null>(null); // For displaying errors from delete action
+  const [pageError, setPageError] = useState<string | null>(null);
+
+  const ownerId = profile?.id || user?.id;
 
   useEffect(() => {
-    if (user) {
-      fetchUserListedVehicles(user.id);
+    if (ownerId) {
+      fetchUserListedVehicles(ownerId);
     }
-  }, [user, fetchUserListedVehicles]);
+  }, [ownerId, fetchUserListedVehicles]);
 
   useEffect(() => {
     if (storeError) {
-      setPageError(storeError); // Display store errors on the page
+      setPageError(storeError);
     }
   }, [storeError]);
 
+  if (!ownerId) {
+    return <Navigate to="/login" replace />;
+  }
+
   const openDeleteModal = (vehicle: Vehicle) => {
     setVehicleToDelete(vehicle);
-    setPageError(null); // Clear previous page errors
+    setPageError(null);
     setIsModalOpen(true);
   };
 
@@ -56,67 +64,65 @@ const VehicleListPage: React.FC = () => {
     if (vehicleToDelete) {
       try {
         await deleteVehicle(vehicleToDelete.id);
-        // Vehicle list will auto-update from the store
         closeDeleteModal();
       } catch (err) {
-        // The error from deleteVehicle (already set in store) will be displayed by useEffect
-        // Or, set a specific page error if preferred
         setPageError((err as Error).message || 'Failed to delete the vehicle.');
-        // Keep modal open to show error context, or close it:
-        // closeDeleteModal();
       }
     }
   };
 
-  // Filter vehicles into available and unavailable lists
-  const availableVehicles = userListedVehicles.filter(vehicle => vehicle.available);
-  const unavailableVehicles = userListedVehicles.filter(vehicle => !vehicle.available);
+  const availableVehicles = userListedVehicles.filter((v) => v.available);
+  const unavailableVehicles = userListedVehicles.filter((v) => !v.available);
 
-  // Custom card renderer for this page, potentially different from dashboard's
   const renderListedVehicleCard = (vehicle: Vehicle) => (
     <Card key={vehicle.id} className="overflow-hidden flex flex-col h-full">
-      <Link to={`/vehicles/${vehicle.id}`} className="block">
-        <img
-          src={
-            vehicle.imageUrl ||
-            'https://via.placeholder.com/400x250?text=No+Image'
-          }
+      <Link
+        to={`/vehicles/${vehicle.id}`}
+        className="relative block bg-[#FAFAFB] border-b border-secondary-200"
+      >
+        <VehicleImage
+          src={vehicle.imageUrl}
           alt={`${vehicle.make} ${vehicle.model}`}
-          className="w-full h-52 object-cover hover:opacity-90 transition-opacity duration-200"
+          className="w-full h-48 object-cover hover:opacity-95 transition-opacity"
         />
+        <span
+          className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded-sm text-[11px] font-bold uppercase tracking-wider ${
+            vehicle.available
+              ? 'bg-emerald-600 text-white'
+              : 'bg-red-600 text-white'
+          }`}
+        >
+          {vehicle.available ? 'Available' : 'Unavailable'}
+        </span>
       </Link>
-      <CardContent className="p-4 flex-grow flex flex-col">
-        <div className="flex-grow">
+
+      <CardContent className="p-4 flex-grow flex flex-col justify-between">
+        <div>
           <Link
             to={`/vehicles/${vehicle.id}`}
-            className="block hover:text-primary-600"
+            className="block hover:text-primary-600 transition-colors"
           >
             <h3
-              className="text-xl font-semibold text-secondary-900 truncate"
+              className="font-display text-xl font-bold uppercase tracking-tight text-secondary-900 truncate"
               title={`${vehicle.make} ${vehicle.model}`}
             >
               {vehicle.make} {vehicle.model}
             </h3>
           </Link>
-          <p className="text-sm text-secondary-600">
-            {vehicle.year} - {vehicle.location}
+          <p className="text-xs text-secondary-500 mt-0.5 truncate">
+            {vehicle.year} · {vehicle.category} · {vehicle.location}
           </p>
-          <p className="text-lg font-bold text-primary-600 mt-1">
-            ₹{vehicle.dailyRate}/day
+          <p className="font-display text-2xl font-bold text-primary-600 mt-2 tabular-nums">
+            {formatDailyRate(vehicle.dailyRate)}
+            <span className="text-xs font-sans font-normal text-secondary-500">
+              {' '}
+              / day
+            </span>
           </p>
-          <span
-            className={`mt-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-              vehicle.available
-                ? 'bg-green-100 text-green-800'
-                : 'bg-red-100 text-red-800'
-            }`}
-          >
-            {vehicle.available ? 'Available' : 'Unavailable'}
-          </span>
         </div>
-        <div className="mt-4 pt-4 border-t border-secondary-200 flex gap-2">
+
+        <div className="mt-4 pt-3 border-t border-secondary-200 flex gap-2">
           <Link to={`/vehicles/edit/${vehicle.id}`} className="flex-1">
-            {/* TODO: Create an edit page for vehicles */}
             <Button
               variant="outline"
               size="sm"
@@ -127,11 +133,11 @@ const VehicleListPage: React.FC = () => {
             </Button>
           </Link>
           <Button
-            variant="danger"
+            variant="dangerOutline"
             size="sm"
             leftIcon={<Trash2 size={14} />}
             onClick={() => openDeleteModal(vehicle)}
-            fullWidth
+            className="flex-1"
           >
             Delete
           </Button>
@@ -142,26 +148,25 @@ const VehicleListPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="container mx-auto max-w-6xl px-4 py-8 text-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600 mx-auto mb-4"></div>
-        <p className="text-secondary-600">Loading your listed vehicles...</p>
+      <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] flex flex-col justify-center items-center p-4">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600 mb-4" />
+        <p className="text-sm text-secondary-600">
+          Loading your listed vehicles...
+        </p>
       </div>
     );
   }
 
-  // Display page-level errors (including those from delete attempts)
   if (pageError && !isModalOpen) {
-    // Only show page error if modal is not open (modal can show its own context)
     return (
-      <div className="container mx-auto max-w-6xl px-4 py-8 text-center">
-        <AlertTriangle size={48} className="mx-auto text-red-500 mb-4" />
-        <p className="text-red-700">Error: {pageError}</p>
+      <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] flex flex-col justify-center items-center p-4 text-center">
+        <AlertTriangle size={44} className="mx-auto text-red-500 mb-3" />
+        <p className="text-red-700 mb-4">Error: {pageError}</p>
         <Button
           onClick={() => {
             setPageError(null);
-            fetchUserListedVehicles(user!.id);
+            fetchUserListedVehicles(ownerId);
           }}
-          className="mt-4"
         >
           Try Again
         </Button>
@@ -170,88 +175,90 @@ const VehicleListPage: React.FC = () => {
   }
 
   return (
-    <div className="container mx-auto max-w-7xl px-4 py-8">
-      <div className="mb-6">
-        <Link
-          to="/dashboard"
-          className="inline-flex items-center text-secondary-600 hover:text-secondary-900 transition-colors duration-200"
-        >
-          <ArrowLeft size={20} className="mr-2" />
-          Back to Dashboard
-        </Link>
-      </div>
-
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-8">
-        <h1 className="text-3xl font-bold text-secondary-900">
-          My Listed Vehicles ({userListedVehicles.length})
-        </h1>
-        <Link to="/vehicles/add">
-          <Button leftIcon={<Plus size={16} />}>List New Vehicle</Button>
-        </Link>
-      </div>
-
-      {userListedVehicles.length === 0 && !isLoading && (
-        <div className="bg-white rounded-lg shadow-sm p-12 text-center">
-          <Car size={56} className="mx-auto text-secondary-300 mb-6" />
-          <h2 className="text-2xl font-semibold text-secondary-900 mb-3">
-            You haven't listed any vehicles yet.
-          </h2>
-          <p className="text-secondary-600 max-w-md mx-auto mb-6">
-            Start earning by sharing your vehicle. Click the button below to add
-            your first one.
-          </p>
-          <Link to="/vehicles/add">
-            <Button size="lg">List Your First Vehicle</Button>
+    <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] py-8">
+      <div className="container mx-auto max-w-7xl px-4">
+        <div className="mb-4">
+          <Link
+            to="/dashboard"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-secondary-600 hover:text-primary-600 transition-colors"
+          >
+            <ArrowLeft size={14} />
+            Back to Dashboard
           </Link>
         </div>
-      )}
 
-      {/* Display Available Vehicles */}
-      {availableVehicles.length > 0 && (
-        <div className="mb-8">
-          <h2 className="text-2xl font-bold text-secondary-900 mb-4">Available Vehicles ({availableVehicles.length})</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {availableVehicles.map(renderListedVehicleCard)}
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-8">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary-600 mb-1">
+              Fleet Management
+            </p>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold uppercase tracking-tight text-secondary-900">
+              My Listed Vehicles{' '}
+              <span className="text-secondary-400 tabular-nums">
+                ({userListedVehicles.length})
+              </span>
+            </h1>
           </div>
+          <Link to="/vehicles/add">
+            <Button leftIcon={<Plus size={16} />}>List New Vehicle</Button>
+          </Link>
         </div>
-      )}
 
-      {/* Display message if no available vehicles */}
-      {userListedVehicles.length > 0 && availableVehicles.length === 0 && (
-         <div className="mb-8 text-secondary-600">
-            No vehicles currently available.
-         </div>
-      )}
+        {userListedVehicles.length === 0 && !isLoading && (
+          <Card>
+            <CardContent className="p-12 text-center">
+              <Car size={48} className="mx-auto text-secondary-300 mb-4" />
+              <h2 className="font-display text-2xl font-bold uppercase text-secondary-900 mb-2">
+                No Vehicles Listed Yet
+              </h2>
+              <p className="text-sm text-secondary-600 max-w-md mx-auto mb-6">
+                Start earning by sharing your car or bike. Add your first
+                vehicle to make it bookable in the catalog.
+              </p>
+              <Link to="/vehicles/add">
+                <Button size="lg" leftIcon={<Plus size={16} />}>
+                  List Your First Vehicle
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+        )}
 
-      {/* Display Unavailable Vehicles */}
-      {unavailableVehicles.length > 0 && (
-        <div className="mb-8">
-          <h2 className="text-2xl font-bold text-secondary-900 mb-4">Unavailable Vehicles ({unavailableVehicles.length})</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {unavailableVehicles.map(renderListedVehicleCard)}
+        {availableVehicles.length > 0 && (
+          <div className="mb-10">
+            <h2 className="font-display text-xl font-bold uppercase tracking-wide text-secondary-900 mb-4">
+              Available Vehicles ({availableVehicles.length})
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              {availableVehicles.map(renderListedVehicleCard)}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-       {/* Display message if no unavailable vehicles */}
-       {userListedVehicles.length > 0 && unavailableVehicles.length === 0 && (
-          <div className="mb-8 text-secondary-600">
-             No vehicles currently unavailable.
+        {unavailableVehicles.length > 0 && (
+          <div className="mb-8">
+            <h2 className="font-display text-xl font-bold uppercase tracking-wide text-secondary-900 mb-4">
+              Unavailable Vehicles ({unavailableVehicles.length})
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              {unavailableVehicles.map(renderListedVehicleCard)}
+            </div>
           </div>
-       )}
+        )}
 
-      <ConfirmationModal
-        isOpen={isModalOpen}
-        onClose={closeDeleteModal}
-        onConfirm={confirmDeleteVehicle}
-        title="Confirm Deletion"
-        message={
-          `Are you sure you want to delete this vehicle: ${vehicleToDelete?.make} ${vehicleToDelete?.model}?\nThis action cannot be undone.` +
-          (pageError && isModalOpen ? `\n\nError: ${pageError}` : '') // Show error within modal too
-        }
-        confirmText="Delete"
-        cancelText="Cancel"
-      />
+        <ConfirmationModal
+          isOpen={isModalOpen}
+          onClose={closeDeleteModal}
+          onConfirm={confirmDeleteVehicle}
+          title="Confirm Deletion"
+          message={
+            `Are you sure you want to remove ${vehicleToDelete?.make} ${vehicleToDelete?.model} from your fleet? This action cannot be undone.` +
+            (pageError && isModalOpen ? `\n\nError: ${pageError}` : '')
+          }
+          confirmText="Delete Vehicle"
+          cancelText="Cancel"
+        />
+      </div>
     </div>
   );
 };

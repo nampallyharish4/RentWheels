@@ -106,15 +106,25 @@ const EditProfileModal: React.FC<EditProfileModalProps> = ({
         />
 
         {error && (
-          <div className="flex items-center gap-2 text-red-600 text-sm">
-            <AlertCircle size={16} />
+          <div className="flex items-start gap-2 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <Button type="submit" disabled={isLoading} className="w-full mt-6">
-          {isLoading ? 'Updating...' : 'Save Changes'}
-        </Button>
+        <div className="flex items-center justify-end gap-3 pt-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            disabled={isLoading}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" isLoading={isLoading}>
+            {isLoading ? 'Updating...' : 'Save Changes'}
+          </Button>
+        </div>
       </form>
     </Modal>
   );

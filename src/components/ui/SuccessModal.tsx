@@ -24,69 +24,59 @@ const SuccessModal: React.FC<SuccessModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto">
-      <div className="flex min-h-screen items-end justify-center px-4 pt-4 pb-20 text-center sm:block sm:p-0">
+      <div className="flex min-h-screen items-center justify-center px-4 py-8">
         <div
-          className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity"
+          className="fixed inset-0 bg-secondary-950/60 backdrop-blur-xs transition-opacity"
           onClick={onClose}
         />
 
-        <span
-          className="hidden sm:inline-block sm:h-screen sm:align-middle"
-          aria-hidden="true"
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="relative z-10 w-full max-w-sm rounded-sm bg-white border border-secondary-200 p-6 shadow-card-hover"
         >
-          &#8203;
-        </span>
+          <button
+            type="button"
+            className="absolute right-3 top-3 rounded-sm p-1 text-secondary-400 hover:text-secondary-900 hover:bg-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-600"
+            onClick={onClose}
+          >
+            <span className="sr-only">Close</span>
+            <X className="h-5 w-5" />
+          </button>
 
-        <div className="relative inline-block transform overflow-hidden rounded-lg bg-white px-4 pt-5 pb-4 text-left align-bottom shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-sm sm:p-6 sm:align-middle">
-          <div>
+          <div className="text-center">
             <div
-              className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full ${
-                error ? 'bg-red-100' : isEmailVerification ? 'bg-blue-100' : 'bg-green-100'
+              className={`mx-auto flex h-12 w-12 items-center justify-center rounded-sm ${
+                error
+                  ? 'bg-red-50 border border-red-200'
+                  : isEmailVerification
+                    ? 'bg-secondary-100 border border-secondary-200'
+                    : 'bg-emerald-50 border border-emerald-200'
               }`}
             >
               {error ? (
                 <X className="h-6 w-6 text-red-600" />
               ) : isEmailVerification ? (
-                <Mail className="h-6 w-6 text-blue-600" />
+                <Mail className="h-6 w-6 text-primary-600" />
               ) : (
-                <CheckCircle className="h-6 w-6 text-green-600" />
+                <CheckCircle className="h-6 w-6 text-emerald-600" />
               )}
             </div>
-            <div className="mt-3 text-center sm:mt-5">
-              <h3
-                className={`text-lg font-bold leading-6 ${
-                  error ? 'text-red-700' : isEmailVerification ? 'text-blue-700' : 'text-secondary-900'
-                }`}
-              >
-                {title}
-              </h3>
-              <div className="mt-2">
-                <p className="text-sm text-secondary-600">{message}</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="absolute right-0 top-0 hidden pr-4 pt-4 sm:block">
-            <button
-              type="button"
-              className="rounded-md bg-white text-gray-400 hover:text-gray-500 focus:outline-none"
-              onClick={onClose}
+            <h3
+              className={`mt-4 text-lg font-bold ${
+                error ? 'text-red-700' : 'text-secondary-900'
+              }`}
             >
-              <span className="sr-only">Close</span>
-              <X className="h-6 w-6" />
-            </button>
+              {title}
+            </h3>
+            <p className="mt-2 text-sm text-secondary-600">{message}</p>
           </div>
 
-          <div className="mt-5 sm:mt-6">
-            <Button 
-              onClick={onClose} 
-              className={`w-full ${
-                isEmailVerification 
-                  ? 'bg-blue-600 hover:bg-blue-700' 
-                  : error 
-                  ? 'bg-red-600 hover:bg-red-700' 
-                  : 'bg-green-600 hover:bg-green-700'
-              } text-white`}
+          <div className="mt-6">
+            <Button
+              onClick={onClose}
+              variant={error ? 'danger' : 'primary'}
+              fullWidth
             >
               {isEmailVerification ? 'Continue to Sign In' : 'Got it!'}
             </Button>

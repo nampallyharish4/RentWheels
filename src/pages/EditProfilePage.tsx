@@ -1,17 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { User, Phone, Image as ImageIcon, AlertCircle } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  User,
+  Phone,
+  Image as ImageIcon,
+  AlertCircle,
+  CheckCircle,
+  ArrowLeft,
+} from 'lucide-react';
 import Input from '../components/ui/Input';
 import Card, { CardContent, CardHeader } from '../components/ui/Card';
 import { useAuthStore } from '../store/authStore';
-import { supabase } from '../lib/supabase';
 import Button from '../components/ui/Button';
 
-const EditProfilePage = () => {
+const EditProfilePage: React.FC = () => {
   const navigate = useNavigate();
   const { user, profile, updateProfile } = useAuthStore();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
   const [formData, setFormData] = useState({
     full_name: profile?.full_name || '',
     phone_number: profile?.phone_number || '',
@@ -19,16 +26,10 @@ const EditProfilePage = () => {
   });
 
   useEffect(() => {
-    if (!user) {
+    if (!user || !profile) {
       navigate('/login');
     }
-  }, [user, navigate]);
-
-  useEffect(() => {
-    if (!profile) {
-      navigate('/login');
-    }
-  }, [profile, navigate]);
+  }, [user, profile, navigate]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -36,12 +37,15 @@ const EditProfilePage = () => {
       ...prev,
       [name]: value,
     }));
+    if (error) setError('');
+    if (successMessage) setSuccessMessage('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setError('');
+    setSuccessMessage('');
 
     try {
       if (!profile?.id) {
@@ -51,9 +55,10 @@ const EditProfilePage = () => {
         id: profile.id,
         ...formData,
       });
-    } catch (error) {
+      setSuccessMessage('Profile updated successfully.');
+    } catch (err) {
       setError('Failed to update profile. Please try again.');
-      console.error('Profile update error:', error);
+      console.error('Profile update error:', err);
     } finally {
       setIsLoading(false);
     }
@@ -61,71 +66,100 @@ const EditProfilePage = () => {
 
   if (!user || !profile) {
     return (
-      <div className="flex justify-center items-center min-h-screen">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600"></div>
+      <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] flex justify-center items-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600" />
       </div>
     );
   }
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-2xl">
-      <Card>
-        <CardHeader>
-          <h1 className="text-2xl font-bold text-secondary-900">
-            Edit Profile
-          </h1>
-          <p className="text-sm text-secondary-600">
-            Update your personal information
-          </p>
-        </CardHeader>
+    <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] py-8 px-4">
+      <div className="container mx-auto max-w-2xl">
+        <div className="mb-4">
+          <Link
+            to="/dashboard"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-secondary-600 hover:text-primary-600 transition-colors"
+          >
+            <ArrowLeft size={14} />
+            Back to Dashboard
+          </Link>
+        </div>
 
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <Input
-              id="full_name"
-              name="full_name"
-              label="Full Name"
-              value={formData.full_name}
-              onChange={handleInputChange}
-              placeholder="Enter your full name"
-              leftIcon={<User size={18} />}
-              required
-            />
+        <Card>
+          <CardHeader>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary-600 mb-1">
+              Account Settings
+            </p>
+            <h1 className="font-display text-3xl font-bold uppercase tracking-tight text-secondary-900">
+              Edit Profile
+            </h1>
+            <p className="text-sm text-secondary-600 mt-1">
+              Update your contact details and account information.
+            </p>
+          </CardHeader>
 
-            <Input
-              id="phone_number"
-              name="phone_number"
-              label="Phone Number"
-              value={formData.phone_number}
-              onChange={handleInputChange}
-              placeholder="Enter your phone number"
-              leftIcon={<Phone size={18} />}
-              type="tel"
-            />
+          <CardContent>
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <Input
+                id="full_name"
+                name="full_name"
+                label="Full Name"
+                value={formData.full_name}
+                onChange={handleInputChange}
+                placeholder="Enter your full name"
+                leftIcon={<User size={16} />}
+                required
+              />
 
-            <Input
-              id="avatar_url"
-              name="avatar_url"
-              label="Profile Picture URL"
-              value={formData.avatar_url}
-              onChange={handleInputChange}
-              placeholder="Enter URL for your profile picture"
-              leftIcon={<ImageIcon size={18} />}
-            />
+              <Input
+                id="phone_number"
+                name="phone_number"
+                label="Phone Number"
+                value={formData.phone_number}
+                onChange={handleInputChange}
+                placeholder="Enter your phone number"
+                leftIcon={<Phone size={16} />}
+                type="tel"
+              />
 
-            {error && (
-              <div className="flex items-center gap-2 text-red-600 text-sm">
-                <AlertCircle size={16} />
-                <span>{error}</span>
+              <Input
+                id="avatar_url"
+                name="avatar_url"
+                label="Profile Picture URL"
+                value={formData.avatar_url}
+                onChange={handleInputChange}
+                placeholder="https://example.com/avatar.jpg"
+                leftIcon={<ImageIcon size={16} />}
+              />
+
+              {error && (
+                <div className="flex items-start gap-2 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {successMessage && (
+                <div className="flex items-start gap-2 rounded-sm border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+                  <CheckCircle size={16} className="mt-0.5 flex-shrink-0" />
+                  <span>{successMessage}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-secondary-200">
+                <Link to="/dashboard">
+                  <Button type="button" variant="outline">
+                    Back to Dashboard
+                  </Button>
+                </Link>
+                <Button type="submit" isLoading={isLoading}>
+                  {isLoading ? 'Updating...' : 'Update Profile'}
+                </Button>
               </div>
-            )}
-
-            <Button type="submit" disabled={isLoading} className="w-full">
-              {isLoading ? 'Updating...' : 'Update Profile'}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 };

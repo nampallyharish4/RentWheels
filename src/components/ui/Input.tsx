@@ -6,6 +6,7 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   rightIcon?: React.ReactNode;
   error?: string;
   labelClassName?: string;
+  fullWidth?: boolean;
 }
 
 const Input = forwardRef<HTMLInputElement, InputProps>(
@@ -17,44 +18,47 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
       error,
       className = '',
       labelClassName = '',
+      fullWidth: _fullWidth,
       ...props
     },
     ref
   ) => {
+    void _fullWidth;
     return (
       <div className="w-full">
         {label && (
           <label
             htmlFor={props.id}
-            className={`block text-sm font-medium mb-2 ${labelClassName}`}
+            className={`block text-xs font-semibold uppercase tracking-wider text-secondary-600 mb-1.5 ${labelClassName}`}
           >
             {label}
           </label>
         )}
-        <div className="relative rounded-md shadow-sm">
+        <div className="relative">
           {leftIcon && (
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-secondary-400">
               {leftIcon}
             </div>
           )}
           <input
             ref={ref}
             className={`
-              block w-full rounded-md border-0 py-2.5 transition-colors duration-200
-              ${leftIcon ? 'pl-10' : 'pl-4'}
-              ${rightIcon ? 'pr-10' : 'pr-4'}
-              ${error ? 'ring-2 ring-red-500' : ''}
+              block w-full rounded-sm border border-secondary-300 bg-white py-2.5 text-sm text-secondary-900 placeholder:text-secondary-400 transition-colors duration-150
+              focus:outline-none focus:border-secondary-900 focus:ring-1 focus:ring-primary-600
+              ${leftIcon ? 'pl-10' : 'pl-3.5'}
+              ${rightIcon ? 'pr-10' : 'pr-3.5'}
+              ${error ? 'border-red-500 ring-1 ring-red-500' : ''}
               ${className}
             `}
             {...props}
           />
           {rightIcon && (
-            <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
+            <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-secondary-400">
               {rightIcon}
             </div>
           )}
         </div>
-        {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+        {error && <p className="mt-1.5 text-xs text-red-600">{error}</p>}
       </div>
     );
   }

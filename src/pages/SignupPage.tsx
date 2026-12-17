@@ -7,15 +7,18 @@ import Card, {
   CardFooter,
 } from '../components/ui/Card';
 import Input from '../components/ui/Input';
+import Button from '../components/ui/Button';
 import { useAuthStore } from '../store/authStore';
 import SuccessModal from '../components/ui/SuccessModal';
+import { classifyAuthError } from '../utils/authErrors';
 
 const SignupPage = () => {
   const navigate = useNavigate();
   const { signup } = useAuthStore();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
-  const [showVerificationModal, setShowVerificationModal] = useState(false);
+  const [showModal, setShowModal] = useState(false);
+  const [nextRoute, setNextRoute] = useState('/verify-email');
   const [userEmail, setUserEmail] = useState('');
   const [formData, setFormData] = useState({
     email: '',
@@ -30,7 +33,6 @@ const SignupPage = () => {
       ...prev,
       [name]: value,
     }));
-    // Clear error when user starts typing again
     if (error) setError('');
   };
 
@@ -39,14 +41,12 @@ const SignupPage = () => {
     setIsLoading(true);
     setError('');
 
-    // Validate passwords match
     if (formData.password !== formData.confirmPassword) {
       setError('Passwords do not match');
       setIsLoading(false);
       return;
     }
 
-    // Validate password strength
     if (formData.password.length < 8) {
       setError('Password must be at least 8 characters long');
       setIsLoading(false);
@@ -54,57 +54,61 @@ const SignupPage = () => {
     }
 
     try {
-      console.log('Starting signup process...');
-      await signup(formData.email, formData.password, formData.full_name);
-      console.log('Signup completed successfully, showing verification modal');
-      
-      // Store the email and show verification modal
-      setUserEmail(formData.email);
-      setShowVerificationModal(true);
-    } catch (error) {
-      console.error('Signup error in component:', error);
-      setError((error as Error).message);
+      const target = await signup(
+        formData.email,
+        formData.password,
+        formData.full_name
+      );
+
+      setUserEmail(formData.email.trim());
+      setNextRoute(target === '/dashboard' ? '/dashboard' : '/verify-email');
+      setShowModal(true);
+    } catch (err: unknown) {
+      setError(classifyAuthError(err).message);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleCloseVerificationModal = () => {
-    setShowVerificationModal(false);
-    // Reset form after successful signup
+  const handleCloseModal = () => {
+    setShowModal(false);
     setFormData({
       email: '',
       password: '',
       confirmPassword: '',
       full_name: '',
     });
-    // Navigate to login page
-    navigate('/login');
+    navigate(nextRoute);
   };
+
+  const isAutoConfirmed = nextRoute === '/dashboard';
 
   return (
     <>
-      <div className="min-h-screen bg-white flex items-center justify-center p-4">
+      <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] flex items-center justify-center p-4 py-12">
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
-            <h1 className="text-4xl font-bold text-orange-600 mb-2">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary-600 mb-1.5">
+              Join RentWheels
+            </p>
+            <h1 className="font-display text-4xl font-bold uppercase tracking-tight text-secondary-900 mb-1">
               Create Account
             </h1>
-            <p className="text-gray-600">
-              Join us and start renting vehicles today
+            <p className="text-sm text-secondary-600">
+              Start booking or listing vehicles in minutes
             </p>
           </div>
 
-          <Card className="bg-white shadow-lg border border-gray-100">
+          <Card className="bg-white">
             <CardHeader>
-              <h2 className="text-2xl font-semibold text-gray-900">Sign Up</h2>
-              <p className="text-gray-600 text-sm">
+              <h2 className="text-lg font-bold text-secondary-900">Sign Up</h2>
+              <p className="text-secondary-500 text-xs mt-0.5">
                 Fill in your details to create an account
               </p>
             </CardHeader>
 
             <CardContent>
-              <form onSubmit={handleSubmit} className="space-y-6">
+              <form onSubmit={handleSubmit} className="space-y-4">
                 <Input
                   id="full_name"
                   name="full_name"
@@ -113,11 +117,9 @@ const SignupPage = () => {
                   placeholder="Enter your full name"
                   value={formData.full_name}
                   onChange={handleInputChange}
-                  leftIcon={<User size={18} className="text-orange-500" />}
+                  leftIcon={<User size={16} className="text-primary-600" />}
                   required
                   autoComplete="name"
-                  className="bg-white border-gray-200 text-gray-900 placeholder-gray-400"
-                  labelClassName="text-gray-700"
                 />
 
                 <Input
@@ -128,11 +130,9 @@ const SignupPage = () => {
                   placeholder="Enter your email"
                   value={formData.email}
                   onChange={handleInputChange}
-                  leftIcon={<Mail size={18} className="text-orange-500" />}
+                  leftIcon={<Mail size={16} className="text-primary-600" />}
                   required
                   autoComplete="email"
-                  className="bg-white border-gray-200 text-gray-900 placeholder-gray-400"
-                  labelClassName="text-gray-700"
                 />
 
                 <Input
@@ -140,14 +140,12 @@ const SignupPage = () => {
                   name="password"
                   type="password"
                   label="Password"
-                  placeholder="Create a password"
+                  placeholder="Create a password (min 8 chars)"
                   value={formData.password}
                   onChange={handleInputChange}
-                  leftIcon={<Lock size={18} className="text-orange-500" />}
+                  leftIcon={<Lock size={16} className="text-primary-600" />}
                   required
                   autoComplete="new-password"
-                  className="bg-white border-gray-200 text-gray-900 placeholder-gray-400"
-                  labelClassName="text-gray-700"
                 />
 
                 <Input
@@ -158,75 +156,54 @@ const SignupPage = () => {
                   placeholder="Confirm your password"
                   value={formData.confirmPassword}
                   onChange={handleInputChange}
-                  leftIcon={<Lock size={18} className="text-orange-500" />}
+                  leftIcon={<Lock size={16} className="text-primary-600" />}
                   required
                   autoComplete="new-password"
-                  className="bg-white border-gray-200 text-gray-900 placeholder-gray-400"
-                  labelClassName="text-gray-700"
                 />
 
                 {error && (
-                  <div className="flex items-center gap-2 text-red-600 text-sm bg-red-50 p-3 rounded-md">
-                    <AlertCircle size={16} />
+                  <div className="flex items-start gap-2 text-red-700 text-sm bg-red-50 border border-red-200 p-3 rounded-sm">
+                    <AlertCircle size={16} className="flex-shrink-0 mt-0.5" />
                     <span>{error}</span>
                   </div>
                 )}
 
-                <button
+                <Button
                   type="submit"
-                  disabled={isLoading}
-                  className={`w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white
-                    ${
-                      isLoading
-                        ? 'bg-orange-400 cursor-not-allowed'
-                        : 'bg-orange-500 hover:bg-orange-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-500'
-                    } transition-all duration-200`}
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  isLoading={isLoading}
                 >
                   {isLoading ? 'Creating Account...' : 'Create Account'}
-                </button>
+                </Button>
               </form>
             </CardContent>
 
-            <CardFooter className="text-center border-t border-gray-100">
-              <p className="text-sm text-gray-600">
+            <CardFooter className="text-center">
+              <p className="text-sm text-secondary-600">
                 Already have an account?{' '}
                 <Link
                   to="/login"
-                  className="font-medium text-orange-600 hover:text-orange-500 transition-colors duration-200"
+                  className="font-semibold text-primary-600 hover:text-primary-700 transition-colors"
                 >
                   Sign in
                 </Link>
               </p>
             </CardFooter>
           </Card>
-
-          <div className="mt-8 text-center text-sm text-gray-600">
-            <p>
-              By signing up, you agree to our{' '}
-              <Link
-                to="/terms"
-                className="font-medium text-orange-600 hover:text-orange-500 transition-colors duration-200"
-              >
-                Terms of Service
-              </Link>{' '}
-              and{' '}
-              <Link
-                to="/privacy"
-                className="font-medium text-orange-600 hover:text-orange-500 transition-colors duration-200"
-              >
-                Privacy Policy
-              </Link>
-            </p>
-          </div>
         </div>
       </div>
 
-      {/* Email Verification Modal */}
       <SuccessModal
-        isOpen={showVerificationModal}
-        onClose={handleCloseVerificationModal}
-        title="Verify Your Email"
-        message={`We've sent a verification email to ${userEmail}. Please check your inbox and click the verification link to activate your account.`}
+        isOpen={showModal}
+        onClose={handleCloseModal}
+        title={isAutoConfirmed ? 'Account Created!' : 'Verify Your Email'}
+        message={
+          isAutoConfirmed
+            ? `Welcome to RentWheels, ${userEmail}! Your account is active and ready.`
+            : `We've sent a verification email to ${userEmail}. Please check your inbox and click the confirmation link before signing in.`
+        }
       />
     </>
   );

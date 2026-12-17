@@ -8,7 +8,11 @@ import type {
   Vehicle,
   UserProfile,
 } from '../types/index';
-import { differenceInDays, isBefore, isAfter, isEqual } from 'date-fns';
+import { differenceInDays } from 'date-fns';
+import {
+  isValidUuid,
+  normalizeCatalogVehicleId,
+} from '../utils/vehicleDisplay';
 
 // Define the expected structure of the raw data from the ownerBookings select query
 // Use snake_case for properties matching the Supabase response
@@ -25,7 +29,7 @@ interface RawOwnerBookingData {
   payment_id: string | null; // Assuming payment_id exists
   created_at: string; // Assuming date strings from DB
   updated_at: string; // Assuming date strings from DB
-  ownerDecision: 'pending' | 'accepted' | 'rejected' | null; // Allow null explicitly from DB
+  owner_decision: 'pending' | 'accepted' | 'rejected' | null; // Snake_case from DB
   // Nested data from joins
   vehicle: {
     // Structure matching the select clause for vehicle
@@ -50,7 +54,7 @@ interface RawOwnerBookingData {
     full_name: string | null; // Snake_case from DB
     // Add other profile fields if selected in the query and needed
     first_name: string | null; // Assuming these exist and are selected
-    lastName: string | null; // Corrected from last_name to match UserProfile type
+    last_name: string | null;
     phone: string | null;
     avatar_url: string | null; // Snake_case from DB
     email: string;
@@ -74,6 +78,7 @@ interface BookingState {
   currentBooking: BookingWithVehicleDetails | null; // Use extended type for current booking details
   selectedBookingDetails: BookingWithVehicleDetails | null; // For confirmation page
   isLoading: boolean;
+  isDetailsLoading: boolean;
   error: string | null;
 
   // Booking form data for the flow
@@ -104,8 +109,19 @@ interface BookingState {
 
   // Owner actions
   fetchOwnerBookings: () => Promise<void>;
+  setOwnerBookings: (
+    updater:
+      | BookingWithVehicleDetails[]
+      | ((prev: BookingWithVehicleDetails[]) => BookingWithVehicleDetails[])
+  ) => void;
   acceptBooking: (bookingId: string) => Promise<void>;
   rejectBooking: (bookingId: string) => Promise<void>;
+  decideBooking: (bookingId: string, action: 'accept' | 'reject') => Promise<void>;
+  applyRealtimeBookingUpdate: (
+    bookingId: string,
+    status: Booking['status'],
+    ownerDecision: 'pending' | 'accepted' | 'rejected'
+  ) => void;
 }
 
 export const useBookingStore = create<BookingState>((set, get) => ({
@@ -114,6 +130,7 @@ export const useBookingStore = create<BookingState>((set, get) => ({
   currentBooking: null,
   selectedBookingDetails: null,
   isLoading: false,
+  isDetailsLoading: false,
   error: null,
   bookingFormData: null,
   paymentFormData: null,
@@ -152,32 +169,34 @@ export const useBookingStore = create<BookingState>((set, get) => ({
 
       // Format user bookings - these use the base Booking type
       // The select for user bookings only fetches a Pick of vehicle data
-      // Map snake_case from DB to camelCase for Booking properties
-      const formattedBookings = (data as any[]).map((b) => ({
-        id: b.id,
-        vehicleId: b.vehicle_id,
-        userId: b.user_id,
-        startDate: b.start_date,
-        endDate: b.end_date,
-        totalPrice: b.total_price,
-        status: b.status,
-        pickupAddress: b.pickup_address,
-        dropoffAddress: b.dropoff_address,
-        paymentId: b.payment_id,
-        createdAt: b.created_at,
-        updatedAt: b.updated_at,
-        ownerDecision: b.ownerDecision || null, // Assuming ownerDecision is also in base booking if selected
-        vehicle: b.vehicle
+      const formattedBookings = (data as Array<Record<string, unknown>>).map((b) => {
+        const vehicle = b.vehicle as Record<string, unknown> | undefined;
+        return {
+        id: b.id as string,
+        vehicleId: b.vehicle_id as string,
+        userId: b.user_id as string,
+        startDate: b.start_date as string,
+        endDate: b.end_date as string,
+        totalPrice: b.total_price as number,
+        status: b.status as Booking['status'],
+        pickupAddress: b.pickup_address as string,
+        dropoffAddress: b.dropoff_address as string,
+        paymentId: (b.payment_id as string | null) ?? null,
+        createdAt: b.created_at as string,
+        updatedAt: b.updated_at as string,
+        ownerDecision:
+          ((b.owner_decision ?? b.ownerDecision) as Booking['ownerDecision']) ??
+          'pending',
+        vehicle: vehicle
           ? {
-              // Map vehicle details to Pick<Vehicle>
-              make: b.vehicle.make,
-              model: b.vehicle.model,
-              year: b.vehicle.year,
-              imageUrl: b.vehicle.image_url,
-              // Note: Base Booking type's vehicle is only a Pick, not full Vehicle
+              make: vehicle.make as string,
+              model: vehicle.model as string,
+              year: vehicle.year as number,
+              imageUrl: vehicle.image_url as string,
             }
           : undefined,
-      }));
+      };
+      });
 
       console.log('[fetchUserBookings] Formatted bookings:', formattedBookings);
       set({ bookings: formattedBookings }); // No cast needed if mapping is correct
@@ -222,7 +241,12 @@ export const useBookingStore = create<BookingState>((set, get) => ({
 
   fetchBookingWithVehicleDetails: async (bookingId) => {
     try {
-      set({ isLoading: true, error: null, selectedBookingDetails: null });
+      const sameBooking = get().selectedBookingDetails?.id === bookingId;
+      set({
+        isDetailsLoading: true,
+        error: null,
+        selectedBookingDetails: sameBooking ? get().selectedBookingDetails : null,
+      });
 
       // Fetch booking details with nested vehicle and user for full context
       const { data: bookingData, error: bookingError } = await supabase
@@ -247,13 +271,11 @@ export const useBookingStore = create<BookingState>((set, get) => ({
 
       set({
         selectedBookingDetails: formattedBookingDetails,
-        isLoading: false,
+        isDetailsLoading: false,
       });
     } catch (error) {
       console.error('Error fetching booking with vehicle details:', error);
-      set({ error: (error as Error).message, isLoading: false });
-    } finally {
-      set({ isLoading: false });
+      set({ error: (error as Error).message, isDetailsLoading: false });
     }
   },
 
@@ -262,6 +284,13 @@ export const useBookingStore = create<BookingState>((set, get) => ({
       const profileId = useAuthStore.getState().profile?.id;
       if (!profileId)
         throw new Error('User not authenticated or profile not loaded');
+
+      const normalizedVehicleId = normalizeCatalogVehicleId(vehicleId);
+      if (!isValidUuid(normalizedVehicleId)) {
+        throw new Error(
+          'Invalid vehicle selection. Please choose a vehicle from the fleet catalog.'
+        );
+      }
 
       set({ isLoading: true, error: null });
 
@@ -272,7 +301,7 @@ export const useBookingStore = create<BookingState>((set, get) => ({
       const { data: conflictingBookings, error: conflictError } = await supabase
         .from('bookings')
         .select('id, start_date, end_date, status')
-        .eq('vehicle_id', vehicleId)
+        .eq('vehicle_id', normalizedVehicleId)
         .neq('status', 'cancelled') // Exclude cancelled bookings
         .or(
           `and(start_date.lte.${endDate.toISOString()},end_date.gte.${startDate.toISOString()})`
@@ -301,12 +330,13 @@ export const useBookingStore = create<BookingState>((set, get) => ({
 
       // Create booking
       const bookingData = {
-        vehicle_id: vehicleId,
+        vehicle_id: normalizedVehicleId,
         user_id: profileId,
         start_date: booking.startDate,
         end_date: booking.endDate,
         total_price: totalPrice,
         status: 'pending',
+        owner_decision: 'pending',
         pickup_address: booking.pickupAddress,
         dropoff_address: booking.dropoffAddress,
       };
@@ -342,11 +372,31 @@ export const useBookingStore = create<BookingState>((set, get) => ({
   updateBooking: async (id, booking) => {
     try {
       set({ isLoading: true, error: null });
-      // Explicitly exclude ownerDecision from the update payload
-      const updatePayload = { ...booking };
-      delete updatePayload.ownerDecision;
+      const updatePayload: Record<string, unknown> = {};
+      if (booking.status !== undefined) updatePayload.status = booking.status;
+      if (booking.ownerDecision !== undefined) {
+        updatePayload.owner_decision = booking.ownerDecision;
+      }
+      if (booking.paymentId !== undefined) {
+        updatePayload.payment_id = booking.paymentId;
+      }
+      if (booking.startDate !== undefined) {
+        updatePayload.start_date = booking.startDate;
+      }
+      if (booking.endDate !== undefined) {
+        updatePayload.end_date = booking.endDate;
+      }
+      if (booking.totalPrice !== undefined) {
+        updatePayload.total_price = booking.totalPrice;
+      }
+      if (booking.pickupAddress !== undefined) {
+        updatePayload.pickup_address = booking.pickupAddress;
+      }
+      if (booking.dropoffAddress !== undefined) {
+        updatePayload.dropoff_address = booking.dropoffAddress;
+      }
 
-      const { error } = await supabase // Removed unused 'data'
+      const { error } = await supabase
         .from('bookings')
         .update(updatePayload)
         .eq('id', id)
@@ -399,7 +449,7 @@ export const useBookingStore = create<BookingState>((set, get) => ({
 
   setBookingFormData: (data) => set({ bookingFormData: data }),
   setPaymentFormData: (data) => set({ paymentFormData: data }),
-  setVehicleId: (id) => set({ vehicleId: id }),
+  setVehicleId: (id) => set({ vehicleId: normalizeCatalogVehicleId(id) }),
   clearBookingFlow: () =>
     set({ bookingFormData: null, paymentFormData: null, vehicleId: null }),
 
@@ -413,27 +463,23 @@ export const useBookingStore = create<BookingState>((set, get) => ({
           'Booking or payment data missing. Please restart the booking process.'
         );
 
-      set({ isLoading: true, error: null });
+      const normalizedVehicleId = normalizeCatalogVehicleId(vehicleId);
+      if (!isValidUuid(normalizedVehicleId)) {
+        throw new Error(
+          'Invalid vehicle selection. Please select a vehicle from the catalog.'
+        );
+      }
 
-      // In a real application, this is where you would integrate with a payment gateway (e.g., Stripe, PayPal)
-      // This is a placeholder that simulates a successful payment after a delay.
-      console.log('Processing payment...', {
-        paymentFormData,
-        bookingFormData,
-      });
+      set({ isLoading: true, error: null });
 
       // Simulate payment processing delay
       await new Promise((resolve) => setTimeout(resolve, 1500));
-
-      // After successful payment, create the booking
-      // You might move the createBooking logic here, or call it after confirming payment
-      // For this example, we'll assume payment success means we can proceed to create booking
 
       // Fetch vehicle daily rate to calculate total price accurately
       const { data: vehicleData, error: vehicleError } = await supabase
         .from('vehicles')
         .select('daily_rate')
-        .eq('id', vehicleId)
+        .eq('id', normalizedVehicleId)
         .single();
 
       if (vehicleError) {
@@ -450,7 +496,7 @@ export const useBookingStore = create<BookingState>((set, get) => ({
 
       const bookingId = await get().createBooking(
         bookingFormData,
-        vehicleId,
+        normalizedVehicleId,
         vehicleData.daily_rate
       );
 
@@ -526,76 +572,58 @@ export const useBookingStore = create<BookingState>((set, get) => ({
     }
   },
 
+  setOwnerBookings: (updater) =>
+    set((state) => ({
+      ownerBookings:
+        typeof updater === 'function'
+          ? updater(state.ownerBookings)
+          : updater,
+    })),
+
   acceptBooking: async (bookingId) => {
-    try {
-      set({ isLoading: true, error: null });
-      // Explicitly exclude ownerDecision
-      const { error } = await supabase // Removed unused 'data'
-        .from('bookings')
-        .update({ status: 'confirmed' })
-        .eq('id', bookingId)
-        .select()
-        .single();
-
-      if (error) throw error;
-
-      // Refetch owner bookings to update the list
-      get().fetchOwnerBookings();
-      // Optionally update the specific booking in the state if needed
-    } catch (error) {
-      console.error('[acceptBooking] Error:', error);
-      set({ error: (error as Error).message });
-    } finally {
-      set({ isLoading: false });
-    }
+    await get().decideBooking(bookingId, 'accept');
   },
 
   rejectBooking: async (bookingId) => {
+    await get().decideBooking(bookingId, 'reject');
+  },
+
+  decideBooking: async (bookingId, action) => {
     try {
       set({ isLoading: true, error: null });
-      // Explicitly exclude ownerDecision
-      const { error } = await supabase // Removed unused 'data'
-        .from('bookings')
-        .update({ status: 'cancelled' })
-        .eq('id', bookingId)
-        .select()
-        .single();
-
-      if (error) throw error;
-
-      // Refetch owner bookings to update the list
-      get().fetchOwnerBookings();
-      // Optionally update the specific booking in the state if needed
+      const { submitOwnerBookingDecision } = await import('../lib/realtimeClient');
+      const updated = await submitOwnerBookingDecision(bookingId, action);
+      get().applyRealtimeBookingUpdate(
+        bookingId,
+        updated.status,
+        updated.ownerDecision
+      );
     } catch (error) {
-      console.error('[rejectBooking] Error:', error);
+      console.error(`[decideBooking] Failed to ${action}:`, error);
       set({ error: (error as Error).message });
+      throw error;
     } finally {
       set({ isLoading: false });
     }
   },
 
-  handleBookingAction: async (bookingId, action) => {
-    try {
-      // Pass only the status to updateBooking, ownerDecision is not needed
-      await get().updateBooking(bookingId, {
-        status: action === 'accept' ? 'confirmed' : 'cancelled',
-      });
-
-      // Optimistically update the local state in Dashboard component
-      // No need to do it here in the store, as the action is handled in the component
-      // and it calls setOwnerBookings there.
-
-      // The fetch calls below are sufficient for eventual consistency if optimistic update fails.
-      // get().fetchUserBookings(); // Redundant fetch
-      // get().fetchOwnerBookings(); // Redundant fetch
-    } catch (error) {
-      console.error(
-        `[handleBookingAction] Failed to ${action} booking:`,
-        error
-      );
-      // Error is already set in updateBooking, no need to set again here.
-      throw error; // Re-throw to be caught by the component
-    }
+  applyRealtimeBookingUpdate: (bookingId, status, ownerDecision) => {
+    set((state) => ({
+      bookings: state.bookings.map((b) =>
+        b.id === bookingId ? { ...b, status, ownerDecision } : b
+      ),
+      ownerBookings: state.ownerBookings.map((b) =>
+        b.id === bookingId ? { ...b, status, ownerDecision } : b
+      ),
+      currentBooking:
+        state.currentBooking?.id === bookingId
+          ? { ...state.currentBooking, status, ownerDecision }
+          : state.currentBooking,
+      selectedBookingDetails:
+        state.selectedBookingDetails?.id === bookingId
+          ? { ...state.selectedBookingDetails, status, ownerDecision }
+          : state.selectedBookingDetails,
+    }));
   },
 }));
 
@@ -618,9 +646,7 @@ function formatBookingResponse(
     paymentId: booking.payment_id, // Assuming payment_id exists and is snake_case
     createdAt: booking.created_at, // Assuming these are strings/ISO dates from DB
     updatedAt: booking.updated_at, // Assuming these are strings/ISO dates from DB
-    // The base Booking type also has an optional vehicle property (Pick type)
-    // which will be overridden by the detailed vehicle below.
-    ownerDecision: booking.ownerDecision, // Directly use ownerDecision, allowing null
+    ownerDecision: booking.owner_decision ?? 'pending',
   };
 
   // Build the detailed booking including vehicle and customer

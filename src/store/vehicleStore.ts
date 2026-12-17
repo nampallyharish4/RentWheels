@@ -2,6 +2,12 @@ import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
 import type { Vehicle, CategoryType } from '../types';
 import { useAuthStore } from '../store/authStore';
+import { DEFAULT_CATALOG_VEHICLES } from '../data/defaultVehicles';
+import {
+  filterCatalogVehicles,
+  isValidUuid,
+  normalizeCatalogVehicleId,
+} from '../utils/vehicleDisplay';
 
 interface VehicleFilters {
   category?: CategoryType;
@@ -100,7 +106,21 @@ export const useVehicleStore = create<VehicleState>((set, get) => ({
 
       if (error) throw error;
 
-      const formattedVehicles = data.map(formatVehicleResponse);
+      let formattedVehicles = data.map(formatVehicleResponse);
+
+      if (formattedVehicles.length === 0) {
+        const { data: anyVehicles } = await supabase
+          .from('vehicles')
+          .select('id')
+          .limit(1);
+        if (!anyVehicles || anyVehicles.length === 0) {
+          formattedVehicles = filterCatalogVehicles(
+            DEFAULT_CATALOG_VEHICLES,
+            currentFilters
+          );
+        }
+      }
+
       set({ vehicles: formattedVehicles });
     } catch (error) {
       set({ error: (error as Error).message });
@@ -123,30 +143,56 @@ export const useVehicleStore = create<VehicleState>((set, get) => ({
       if (error) throw error;
 
       const formattedVehicles = data.map(formatVehicleResponse);
-      set({ featuredVehicles: formattedVehicles });
+      set({
+        featuredVehicles:
+          formattedVehicles.length > 0
+            ? formattedVehicles
+            : DEFAULT_CATALOG_VEHICLES,
+      });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({
+        featuredVehicles: DEFAULT_CATALOG_VEHICLES,
+        error: (error as Error).message,
+      });
     } finally {
       set({ isLoading: false });
     }
   },
 
   fetchVehicleById: async (id) => {
+    const normalizedId = normalizeCatalogVehicleId(id);
+    const fallbackMatch = DEFAULT_CATALOG_VEHICLES.find(
+      (v) => v.id === normalizedId
+    );
     try {
       set({ isLoading: true, error: null, selectedVehicle: null });
+
+      if (!isValidUuid(normalizedId)) {
+        throw new Error('Vehicle not found.');
+      }
 
       const { data, error } = await supabase
         .from('vehicles')
         .select('*')
-        .eq('id', id)
+        .eq('id', normalizedId)
         .single();
 
-      if (error) throw error;
+      if (error || !data) {
+        if (fallbackMatch) {
+          set({ selectedVehicle: fallbackMatch, error: null });
+          return;
+        }
+        throw error || new Error('Vehicle not found.');
+      }
 
       const formattedVehicle = formatVehicleResponse(data);
       set({ selectedVehicle: formattedVehicle });
     } catch (error) {
-      set({ error: (error as Error).message });
+      if (fallbackMatch) {
+        set({ selectedVehicle: fallbackMatch, error: null });
+      } else {
+        set({ error: (error as Error).message });
+      }
     } finally {
       set({ isLoading: false });
     }
@@ -433,21 +479,21 @@ export const useVehicleStore = create<VehicleState>((set, get) => ({
 }));
 
 // Helper function to convert from snake_case to camelCase
-function formatVehicleResponse(vehicle: Record<string, any>): Vehicle {
+function formatVehicleResponse(vehicle: Record<string, unknown>): Vehicle {
   return {
-    id: vehicle.id,
-    make: vehicle.make,
-    model: vehicle.model,
-    year: vehicle.year,
-    dailyRate: vehicle.daily_rate,
-    category: vehicle.category,
-    description: vehicle.description,
-    imageUrl: vehicle.image_url,
-    available: vehicle.available,
-    ownerId: vehicle.owner_id,
-    location: vehicle.location,
-    type: vehicle.type,
-    createdAt: vehicle.created_at,
-    updatedAt: vehicle.updated_at,
+    id: vehicle.id as string,
+    make: vehicle.make as string,
+    model: vehicle.model as string,
+    year: vehicle.year as number,
+    dailyRate: vehicle.daily_rate as number,
+    category: vehicle.category as string,
+    description: vehicle.description as string,
+    imageUrl: vehicle.image_url as string,
+    available: vehicle.available as boolean,
+    ownerId: vehicle.owner_id as string,
+    location: vehicle.location as string,
+    type: vehicle.type as Vehicle['type'],
+    createdAt: vehicle.created_at as string,
+    updatedAt: vehicle.updated_at as string,
   };
 }

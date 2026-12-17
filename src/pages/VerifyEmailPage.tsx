@@ -1,88 +1,117 @@
-import React from 'react';
-import { Navigate } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, Navigate } from 'react-router-dom';
+import { Mail, ArrowLeft, CheckCircle, AlertCircle } from 'lucide-react';
+import Card, {
+  CardContent,
+  CardHeader,
+  CardFooter,
+} from '../components/ui/Card';
+import Button from '../components/ui/Button';
 import { useAuthStore } from '../store/authStore';
-import VerifyEmail from '../components/auth/VerifyEmail';
+import { classifyAuthError } from '../utils/authErrors';
 
 const VerifyEmailPage: React.FC = () => {
-  const { user } = useAuthStore();
+  const { user, resendConfirmationEmail } = useAuthStore();
+  const [isResending, setIsResending] = useState(false);
+  const [status, setStatus] = useState<{
+    success?: string;
+    error?: string;
+  }>({});
 
-  // If there's no user at all, redirect to signup
   if (!user) {
     return <Navigate to="/signup" replace />;
   }
 
-  // If user exists and is already verified, redirect to dashboard
   if (user.emailConfirmed) {
     return <Navigate to="/dashboard" replace />;
   }
 
+  const handleResend = async () => {
+    setIsResending(true);
+    setStatus({});
+    try {
+      await resendConfirmationEmail(user.email);
+      setStatus({
+        success: `Verification email resent to ${user.email}. Please check your inbox and spam folder.`,
+      });
+    } catch (err: unknown) {
+      setStatus({
+        error: classifyAuthError(err).message,
+      });
+    } finally {
+      setIsResending(false);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-100 to-white flex items-center justify-center p-4">
+    <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] flex items-center justify-center p-4 py-12">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="mx-auto w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mb-4">
-            <Mail className="h-8 w-8 text-indigo-600" />
+          <div className="mx-auto w-14 h-14 bg-secondary-900 rounded-sm flex items-center justify-center mb-4">
+            <Mail className="h-7 w-7 text-primary-500" />
           </div>
-          <h1 className="text-4xl font-bold text-indigo-600 mb-2">
+          <h1 className="font-display text-4xl font-bold uppercase tracking-tight text-secondary-900 mb-1">
             Check Your Email
           </h1>
-          <p className="text-gray-600">We've sent you a verification link</p>
+          <p className="text-sm text-secondary-600">
+            We&apos;ve sent a verification link to <strong>{user.email}</strong>
+          </p>
         </div>
 
-        <Card className="backdrop-blur-sm bg-white/90">
+        <Card className="bg-white">
           <CardHeader>
-            <h2 className="text-2xl font-semibold text-gray-800">
+            <h2 className="text-lg font-bold text-secondary-900">
               Verify Your Email
             </h2>
-            <p className="text-gray-600 text-sm">
-              Please check your email inbox and click the verification link to
+            <p className="text-secondary-500 text-xs mt-0.5">
+              Please open your email inbox and click the confirmation link to
               activate your account
             </p>
           </CardHeader>
 
-          <CardContent>
-            <div className="space-y-6">
-              <div className="bg-indigo-50 border border-indigo-100 rounded-lg p-4">
-                <p className="text-sm text-indigo-700">
-                  If you don't see the email in your inbox, please check your
-                  spam folder. The verification link will expire in 24 hours.
-                </p>
-              </div>
-
-              <div className="text-center">
-                <button
-                  type="button"
-                  onClick={() => window.location.reload()}
-                  className="inline-flex items-center justify-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-indigo-700 bg-indigo-100 hover:bg-indigo-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors duration-200"
-                >
-                  Resend Verification Email
-                </button>
-              </div>
+          <CardContent className="space-y-4">
+            <div className="bg-secondary-50 border border-secondary-200 rounded-sm p-4">
+              <p className="text-sm text-secondary-700">
+                If you don&apos;t see the email in your inbox, check your spam
+                folder or resend the link below.
+              </p>
             </div>
+
+            {status.success && (
+              <div className="p-3 bg-green-50 border border-green-200 rounded-sm flex items-start gap-2 text-green-800 text-sm">
+                <CheckCircle size={16} className="flex-shrink-0 mt-0.5" />
+                <span>{status.success}</span>
+              </div>
+            )}
+
+            {status.error && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-sm flex items-start gap-2 text-red-700 text-sm">
+                <AlertCircle size={16} className="flex-shrink-0 mt-0.5" />
+                <span>{status.error}</span>
+              </div>
+            )}
+
+            <Button
+              type="button"
+              variant="primary"
+              fullWidth
+              isLoading={isResending}
+              onClick={handleResend}
+            >
+              Resend Verification Email
+            </Button>
           </CardContent>
 
           <CardFooter className="text-center">
             <Link
               to="/login"
-              className="inline-flex items-center text-sm text-gray-600 hover:text-indigo-600 transition-colors duration-200"
+              className="inline-flex items-center text-sm font-medium text-secondary-700 hover:text-primary-600 transition-colors"
             >
               <ArrowLeft className="h-4 w-4 mr-2" />
               Back to Sign In
             </Link>
           </CardFooter>
         </Card>
-
-        <div className="mt-8 text-center">
-          <p className="text-sm text-gray-600">
-            Need help?{' '}
-            <Link
-              to="/contact"
-              className="font-medium text-indigo-600 hover:text-indigo-500 transition-colors duration-200"
-            >
-              Contact Support
-            </Link>
-          </p>
-        </div>
       </div>
     </div>
   );

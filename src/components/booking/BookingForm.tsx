@@ -1,19 +1,27 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useForm } from 'react-hook-form';
-import { useNavigate } from 'react-router-dom';
-import { Calendar, MapPin } from 'lucide-react';
-import Card, { CardContent, CardHeader, CardFooter } from '../ui/Card';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertCircle, MapPin } from 'lucide-react';
+import Card, { CardContent, CardHeader } from '../ui/Card';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import SearchableLocationSelect from '../ui/SearchableLocationSelect';
+import VehicleImage from '../vehicles/VehicleImage';
 import { useBookingStore } from '../../store/bookingStore';
 import { useVehicleStore } from '../../store/vehicleStore';
-import { format, addDays, differenceInDays, isValid } from 'date-fns';
+import { format, addDays } from 'date-fns';
 import type { BookingFormData } from '../../types';
+import {
+  calculateBookingCost,
+  formatDailyRate,
+} from '../../utils/vehicleDisplay';
 
 interface BookingFormProps {
   onSubmit: (data: BookingFormData) => void;
-  isLoading?: boolean;
+  dailyRate: number;
+  defaultStartDate: string;
+  defaultEndDate: string;
+  isSubmitting?: boolean;
 }
 
 // List of locations
@@ -366,35 +374,65 @@ const locations = [
   'Zamistanpur',
 ];
 
-export function BookingForm({ onSubmit, isLoading = false }: BookingFormProps) {
+export function BookingForm({
+  onSubmit,
+  dailyRate,
+  defaultStartDate,
+  defaultEndDate,
+  isSubmitting = false,
+}: BookingFormProps) {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
     control,
-  } = useForm<BookingFormData>();
+  } = useForm<BookingFormData>({
+    defaultValues: {
+      startDate: defaultStartDate,
+      endDate: defaultEndDate,
+      pickupAddress: '',
+      dropoffAddress: '',
+    },
+  });
 
   const today = format(new Date(), 'yyyy-MM-dd');
+  const startDate = watch('startDate');
+  const endDate = watch('endDate');
+
+  const cost = useMemo(
+    () => calculateBookingCost(startDate, endDate, dailyRate),
+    [startDate, endDate, dailyRate]
+  );
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-      <Input
-        label="Start Date"
-        id="startDate"
-        type="date"
-        min={today}
-        {...register('startDate', { required: 'Start date is required' })}
-        error={errors.startDate?.message}
-      />
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Input
+          label="Start Date"
+          id="startDate"
+          type="date"
+          min={today}
+          {...register('startDate', { required: 'Start date is required' })}
+          error={errors.startDate?.message}
+        />
 
-      <Input
-        label="End Date"
-        id="endDate"
-        type="date"
-        min={today}
-        {...register('endDate', { required: 'End date is required' })}
-        error={errors.endDate?.message}
-      />
+        <Input
+          label="End Date"
+          id="endDate"
+          type="date"
+          min={startDate || today}
+          {...register('endDate', { required: 'End date is required' })}
+          error={errors.endDate?.message}
+        />
+      </div>
+
+      {!cost.isValidRange && cost.errorMessage && (
+        <div className="flex items-start gap-2 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
+          <span>{cost.errorMessage}</span>
+        </div>
+      )}
 
       <SearchableLocationSelect
         label="Pickup Address"
@@ -416,8 +454,39 @@ export function BookingForm({ onSubmit, isLoading = false }: BookingFormProps) {
         error={errors.dropoffAddress?.message}
       />
 
-      <Button type="submit" disabled={isLoading} fullWidth>
-        {isLoading ? 'Processing...' : 'Book Now'}
+      {cost.isValidRange && (
+        <div className="rounded-sm border border-secondary-200 bg-[#F7F7F8] p-4 space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-secondary-500">
+            Rental Cost Summary
+          </p>
+          <div className="flex items-center justify-between text-sm text-secondary-700">
+            <span>
+              {formatDailyRate(cost.dailyRate)} × {cost.days}{' '}
+              {cost.days === 1 ? 'day' : 'days'}
+            </span>
+            <span className="font-medium tabular-nums">
+              {formatDailyRate(cost.totalPrice)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between border-t border-secondary-200 pt-2">
+            <span className="text-sm font-bold uppercase tracking-wide text-secondary-900">
+              Total Estimated Cost
+            </span>
+            <span className="font-display text-2xl font-bold text-primary-600 tabular-nums">
+              {formatDailyRate(cost.totalPrice)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <Button
+        type="submit"
+        size="lg"
+        isLoading={isSubmitting}
+        disabled={isSubmitting || !cost.isValidRange}
+        fullWidth
+      >
+        {isSubmitting ? 'Creating Booking...' : 'Proceed to Payment'}
       </Button>
     </form>
   );
@@ -425,121 +494,93 @@ export function BookingForm({ onSubmit, isLoading = false }: BookingFormProps) {
 
 const BookingFormComponent: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { selectedVehicle } = useVehicleStore();
   const { setBookingFormData, vehicleId, createBooking } = useBookingStore();
 
-  const today = new Date();
-  const tomorrow = addDays(today, 1);
-
-  const {
-    register,
-    handleSubmit,
-    watch,
-    formState: { errors },
-    control,
-  } = useForm<BookingFormData>({
-    defaultValues: {
-      startDate: format(today, 'yyyy-MM-dd'),
-      endDate: format(tomorrow, 'yyyy-MM-dd'),
-      pickupAddress: '',
-      dropoffAddress: '',
-    },
-  });
-
-  // Add state for booking submission loading
   const [isBookingLoading, setIsBookingLoading] = React.useState(false);
-  // Add state for booking error message
   const [bookingError, setBookingError] = React.useState<string | null>(null);
 
-  const startDate = watch('startDate');
-  const endDate = watch('endDate');
-
-  // Calculate days and total price
-  let days = 0;
-  let totalPrice = 0;
-  let isDateRangeValid = false;
-  const startDateObj = new Date(startDate);
-  const endDateObj = new Date(endDate);
-
-  if (
-    selectedVehicle &&
-    isValid(startDateObj) &&
-    isValid(endDateObj) &&
-    endDateObj > startDateObj
-  ) {
-    days = differenceInDays(endDateObj, startDateObj);
-    if (days === 0) days = 1; // Minimum 1 day rental
-    totalPrice = days * selectedVehicle.dailyRate;
-    isDateRangeValid = true;
-  } else if (
-    selectedVehicle &&
-    isValid(startDateObj) &&
-    isValid(endDateObj) &&
-    startDate === endDate
-  ) {
-    // Handle same day booking as 1 day
-    days = 1;
-    totalPrice = days * selectedVehicle.dailyRate;
-    isDateRangeValid = true;
-  }
+  const defaultStartDate =
+    searchParams.get('startDate') || format(new Date(), 'yyyy-MM-dd');
+  const defaultEndDate =
+    searchParams.get('endDate') || format(addDays(new Date(), 1), 'yyyy-MM-dd');
 
   const onSubmit = async (data: BookingFormData) => {
-    if (!selectedVehicle || !vehicleId) {
+    const resolvedVehicleId = vehicleId || selectedVehicle?.id;
+    if (!selectedVehicle || !resolvedVehicleId) {
       navigate('/vehicles');
       return;
     }
 
     setBookingFormData(data);
-    setIsBookingLoading(true); // Set loading to true on submission start
-    // Clear previous errors
+    setIsBookingLoading(true);
     setBookingError(null);
 
     try {
       const bookingId = await createBooking(
         data,
-        vehicleId,
+        resolvedVehicleId,
         selectedVehicle.dailyRate
       );
-      // Navigate to payment page on success
       navigate(`/booking/payment/${bookingId}`);
     } catch (error) {
       console.error('Failed to create booking', error);
-      // Set the error message to display to the user
       setBookingError((error as Error).message);
     } finally {
-      setIsBookingLoading(false); // Set loading to false when submission is complete
+      setIsBookingLoading(false);
     }
   };
 
   if (!selectedVehicle) {
     return (
-      <div className="flex justify-center items-center min-h-[400px]">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600"></div>
+      <div className="flex justify-center items-center min-h-[360px]">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600" />
       </div>
     );
   }
 
   return (
     <Card>
-      <CardHeader>
-        <h2 className="text-xl font-bold text-secondary-900">
-          Booking Details
-        </h2>
-        <p className="text-secondary-600 text-sm">
-          {selectedVehicle.make} {selectedVehicle.model} ({selectedVehicle.year}
-          )
-        </p>
+      <CardHeader className="bg-secondary-50/70">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+          <VehicleImage
+            src={selectedVehicle.imageUrl}
+            alt={`${selectedVehicle.make} ${selectedVehicle.model}`}
+            className="w-full sm:w-28 h-20 object-cover rounded-sm border border-secondary-200 flex-shrink-0"
+          />
+          <div className="flex-1 min-w-0">
+            <h2 className="font-display text-2xl font-bold uppercase tracking-tight text-secondary-900 truncate">
+              {selectedVehicle.make} {selectedVehicle.model} ({selectedVehicle.year})
+            </h2>
+            <p className="text-xs text-secondary-600 flex items-center gap-1 mt-0.5">
+              <MapPin size={13} className="text-primary-600 flex-shrink-0" />
+              <span className="truncate">{selectedVehicle.location}</span>
+            </p>
+            <p className="text-sm font-bold text-primary-600 mt-1 tabular-nums">
+              {formatDailyRate(selectedVehicle.dailyRate)}{' '}
+              <span className="text-xs font-normal text-secondary-500">
+                / day
+              </span>
+            </p>
+          </div>
+        </div>
       </CardHeader>
 
       <CardContent>
-        {/* Display booking error if it exists */}
         {bookingError && (
-          <div className="text-red-500 text-sm mb-4">{bookingError}</div>
+          <div className="flex items-start gap-2 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-700 mb-5">
+            <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
+            <span>{bookingError}</span>
+          </div>
         )}
-        {/* Pass the new loading state to BookingForm */}
+
         <BookingForm
           onSubmit={onSubmit}
-          isLoading={isBookingLoading || !isDateRangeValid}
+          dailyRate={selectedVehicle.dailyRate}
+          defaultStartDate={defaultStartDate}
+          defaultEndDate={defaultEndDate}
+          isSubmitting={isBookingLoading}
         />
       </CardContent>
     </Card>

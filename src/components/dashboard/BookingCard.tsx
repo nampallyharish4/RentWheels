@@ -4,7 +4,6 @@ import { format } from 'date-fns';
 import {
   Clock,
   CheckCircle,
-  AlertCircle,
   XCircle,
   Car,
   MapPin,
@@ -14,14 +13,20 @@ import {
 import Card, { CardContent } from '../ui/Card';
 import type { Booking } from '../../types';
 import Button from '../ui/Button';
+import VehicleImage from '../vehicles/VehicleImage';
 import { useBookingStore } from '../../store/bookingStore';
-import ConfirmationModal from '../ui/ConfirmationModal';
+import { formatDailyRate } from '../../utils/vehicleDisplay';
+import {
+  canOwnerDecideBooking,
+  isOwnerConfirmedBooking,
+} from '../../utils/bookingMessaging';
 
 interface BookingCardProps {
   booking: Booking;
   isOwnerView?: boolean;
   onAction?: (bookingId: string, action: 'accept' | 'reject') => Promise<void>;
   onMessageClick: (bookingId: string) => void;
+  unreadCount?: number;
 }
 
 const BookingCard: React.FC<BookingCardProps> = ({
@@ -29,79 +34,76 @@ const BookingCard: React.FC<BookingCardProps> = ({
   isOwnerView,
   onAction,
   onMessageClick,
+  unreadCount = 0,
 }) => {
-  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [isAccepting, setIsAccepting] = useState(false);
   const [isRejecting, setIsRejecting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const getStatusIcon = (status: string) => {
-    switch (status.toLowerCase()) {
-      case 'confirmed':
-        return <CheckCircle className="h-5 w-5 text-green-500" />;
-      case 'completed':
-        return <CheckCircle className="h-5 w-5 text-blue-500" />;
-      case 'cancelled':
-        return <XCircle className="h-5 w-5 text-red-500" />;
-      case 'pending':
-        return <Clock className="h-5 w-5 text-yellow-500" />;
-      default:
-        return <AlertCircle className="h-5 w-5 text-gray-500" />;
-    }
-  };
-
   const getStatusColor = (status: string) => {
     switch (status.toLowerCase()) {
       case 'confirmed':
-        return 'bg-green-100 text-green-800';
+        return 'bg-emerald-600 text-white';
       case 'completed':
-        return 'bg-blue-100 text-blue-800';
+        return 'bg-secondary-900 text-white';
       case 'cancelled':
-        return 'bg-red-100 text-red-800';
+        return 'bg-red-600 text-white';
       case 'pending':
-        return 'bg-yellow-100 text-yellow-800';
+        return 'bg-amber-500 text-secondary-950';
       default:
-        return 'bg-gray-100 text-gray-800';
+        return 'bg-secondary-700 text-white';
     }
   };
+
+  const ownerConfirmed = isOwnerConfirmedBooking({
+    status: booking.status,
+    ownerDecision: booking.ownerDecision,
+  });
+
+  const canDecide = canOwnerDecideBooking({
+    isOwnerView,
+    status: booking.status,
+    ownerDecision: booking.ownerDecision,
+  });
 
   const getTimelineSteps = (status: string) => {
     const steps = [
       {
-        title: 'Booking Placed',
+        title: booking.paymentId ? 'Booking & Payment Placed' : 'Booking Placed',
         completed: true,
-        icon: <Clock className="h-4 w-4" />,
+        icon: <Clock className="h-3.5 w-3.5" />,
       },
       {
-        title: 'Owner Confirmation',
-        completed: ['confirmed', 'completed'].includes(status.toLowerCase()),
-        icon: <CheckCircle className="h-4 w-4" />,
+        title: ownerConfirmed ? 'Accepted by Owner' : 'Owner Confirmation',
+        completed: ownerConfirmed,
+        icon: <CheckCircle className="h-3.5 w-3.5" />,
       },
       {
         title: 'Ride Started',
         completed: ['completed'].includes(status.toLowerCase()),
-        icon: <Car className="h-4 w-4" />,
+        icon: <Car className="h-3.5 w-3.5" />,
       },
       {
         title: 'Ride Completed',
         completed: ['completed'].includes(status.toLowerCase()),
-        icon: <CheckCircle className="h-4 w-4" />,
+        icon: <CheckCircle className="h-3.5 w-3.5" />,
       },
     ];
 
     if (status.toLowerCase() === 'cancelled') {
       steps[1].completed = false;
-      steps[1].title = 'Booking Cancelled';
-      steps[1].icon = <XCircle className="h-4 w-4" />;
+      steps[1].title =
+        booking.ownerDecision === 'rejected'
+          ? 'Declined by Owner'
+          : 'Booking Cancelled';
+      steps[1].icon = <XCircle className="h-3.5 w-3.5 text-red-600" />;
     }
 
     return steps;
   };
 
   const timelineSteps = getTimelineSteps(booking.status);
-
-  // Get actions from the store
-  const { isLoading: storeIsLoading, cancelBooking } = useBookingStore(); // Renamed isLoading to avoid conflict
+  const { isLoading: storeIsLoading, cancelBooking } = useBookingStore();
 
   const handleAccept = async () => {
     if (onAction) {
@@ -134,109 +136,126 @@ const BookingCard: React.FC<BookingCardProps> = ({
   };
 
   const handleCancel = () => {
-    // Add confirmation modal later if needed
     cancelBooking(booking.id);
   };
 
   const isActionInProgress = isAccepting || isRejecting || storeIsLoading;
 
   return (
-    <Card className="overflow-hidden">
-      <div className="relative">
-        <img
-          src={
-            booking.vehicle?.imageUrl ||
-            'https://images.pexels.com/photos/170811/pexels-photo-170811.jpeg?auto=compress&cs=tinysrgb&w=800'
-          }
-          alt={`${booking.vehicle?.make} ${booking.vehicle?.model}`}
-          className="w-full h-56 object-cover"
+    <Card className="overflow-hidden flex flex-col">
+      <div className="relative bg-[#FAFAFB] border-b border-secondary-200">
+        <VehicleImage
+          src={booking.vehicle?.imageUrl}
+          alt={`${booking.vehicle?.make || 'Vehicle'} ${booking.vehicle?.model || ''}`}
+          className="w-full h-48 object-cover"
         />
-        <div className="absolute top-1 right-1">
-          <span
-            className={`px-2 py-0.5 rounded-full text-xs font-medium ${getStatusColor(
-              booking.status
-            )}`}
-          >
-            {booking.status.charAt(0).toUpperCase() + booking.status.slice(1)}
-          </span>
-        </div>
+        <span
+          className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded-sm text-[11px] font-bold uppercase tracking-wider ${getStatusColor(
+            booking.status
+          )}`}
+        >
+          {booking.status === 'confirmed' && booking.ownerDecision === 'accepted'
+            ? 'Confirmed · Accepted'
+            : booking.status === 'confirmed' && booking.ownerDecision === 'pending'
+              ? 'Paid · Awaiting Owner'
+              : booking.status}
+        </span>
       </div>
 
-      <CardContent className="p-3">
-        {actionError && (
-          <div className="bg-red-100 text-red-700 p-2 text-sm rounded mb-3">
-            {actionError}
-          </div>
-        )}
-        <div className="mb-2">
-          <h3 className="text-base font-semibold text-gray-900 mb-1">
-            {booking.vehicle?.make} {booking.vehicle?.model}
-          </h3>
-          <div className="flex items-center text-gray-600 mb-1">
-            <MapPin className="h-3 w-3 mr-1" />
-            <span className="text-xs">{booking.pickupAddress}</span>
-          </div>
-          <div className="flex items-center text-gray-600 mb-1">
-            <MapPin className="h-3 w-3 mr-1" />
-            <span className="text-xs">{booking.dropoffAddress}</span>
-          </div>
-          <div className="flex items-center text-gray-600">
-            <Clock className="h-3 w-3 mr-1" />
-            <span className="text-xs">
-              {format(new Date(booking.startDate), 'MMM dd, yyyy')} -{' '}
-              {format(new Date(booking.endDate), 'MMM dd, yyyy')}
+      <CardContent className="p-4 flex-1 flex flex-col justify-between">
+        <div>
+          {actionError && (
+            <div className="bg-red-50 border border-red-200 text-red-700 p-2 text-xs rounded-sm mb-3">
+              {actionError}
+            </div>
+          )}
+
+          <div className="flex items-start justify-between gap-2 mb-2">
+            <h3 className="font-display text-xl font-bold uppercase tracking-tight text-secondary-900">
+              {booking.vehicle?.make} {booking.vehicle?.model}
+            </h3>
+            <span className="text-sm font-bold text-primary-600 tabular-nums whitespace-nowrap">
+              {formatDailyRate(booking.totalPrice)}
             </span>
           </div>
-        </div>
 
-        {/* Timeline */}
-        <div className="relative mt-4">
-          <div className="absolute left-3 top-0 bottom-0 w-0.5 bg-gray-200"></div>
-          {timelineSteps.map((step, index) => (
-            <div key={index} className="relative pl-6 pb-4 last:pb-0">
+          <div className="space-y-1 text-xs text-secondary-600 mb-4">
+            <div className="flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 text-primary-600 flex-shrink-0" />
+              <span className="truncate">From: {booking.pickupAddress}</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 text-secondary-400 flex-shrink-0" />
+              <span className="truncate">To: {booking.dropoffAddress}</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5 text-secondary-400 flex-shrink-0" />
+              <span>
+                {format(new Date(booking.startDate), 'MMM dd, yyyy')} –{' '}
+                {format(new Date(booking.endDate), 'MMM dd, yyyy')}
+              </span>
+            </div>
+          </div>
+
+          {/* Timeline */}
+          <div className="relative pl-1 mb-4">
+            <div className="absolute left-3.5 top-2 bottom-2 w-px bg-secondary-200" />
+            {timelineSteps.map((step, index) => (
               <div
-                className={`absolute left-0 w-6 h-6 rounded-full flex items-center justify-center ${
-                  step.completed ? 'bg-green-100' : 'bg-gray-100'
-                }`}
+                key={index}
+                className="relative pl-7 pb-3 last:pb-0 flex items-center"
               >
-                {step.completed ? (
-                  <CheckCircle className="h-3 w-3 text-green-600" />
-                ) : (
-                  // Use a different icon or no icon for pending steps in smaller size
-                  React.cloneElement(step.icon, { className: 'h-3 w-3' })
-                )}
-              </div>
-              <div className="text-xs">
+                <div
+                  className={`absolute left-1 w-5 h-5 rounded-sm flex items-center justify-center ${
+                    step.completed
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-secondary-100 text-secondary-500'
+                  }`}
+                >
+                  {step.completed ? (
+                    <CheckCircle className="h-3 w-3" />
+                  ) : (
+                    step.icon
+                  )}
+                </div>
                 <p
-                  className={`font-medium ${
+                  className={`text-xs font-medium ${
                     step.title === 'Booking Cancelled'
                       ? 'text-red-600'
                       : step.completed
-                      ? 'text-gray-900'
-                      : 'text-gray-500'
+                        ? 'text-secondary-900'
+                        : 'text-secondary-500'
                   }`}
                 >
                   {step.title}
                 </p>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
 
         {/* Action buttons */}
-        <div className="mt-3 pt-3 border-t border-gray-200 flex justify-between items-center">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onMessageClick(booking.id)}
-            leftIcon={<MessageSquare size={12} />}
-          >
-            Message
-          </Button>
+        <div className="pt-3 border-t border-secondary-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onMessageClick(booking.id)}
+              leftIcon={<MessageSquare size={13} />}
+            >
+              Message{unreadCount > 0 ? ` (${unreadCount})` : ''}
+            </Button>
+            <Link
+              to={`/booking-details/${booking.id}`}
+              className="text-xs font-semibold uppercase tracking-wider text-primary-600 hover:text-primary-700 px-1.5 py-1"
+            >
+              Details
+            </Link>
+          </div>
 
-          <div className="flex space-x-2">
+          <div className="flex flex-wrap gap-2">
             {isOwnerView
-              ? booking.status === 'pending' && (
+              ? canDecide && (
                   <>
                     <Button
                       variant="success"
@@ -259,11 +278,11 @@ const BookingCard: React.FC<BookingCardProps> = ({
               : booking.status !== 'completed' &&
                 booking.status !== 'cancelled' && (
                   <Button
-                    variant="danger"
+                    variant="dangerOutline"
                     size="sm"
                     onClick={handleCancel}
                     disabled={isActionInProgress}
-                    leftIcon={<Trash2 size={12} />}
+                    leftIcon={<Trash2 size={13} />}
                   >
                     Cancel
                   </Button>

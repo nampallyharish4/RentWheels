@@ -1,20 +1,25 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Mail, Lock, AlertCircle } from 'lucide-react';
+import { Mail, Lock, AlertCircle, CheckCircle } from 'lucide-react';
 import Card, {
   CardContent,
   CardHeader,
   CardFooter,
 } from '../components/ui/Card';
 import Input from '../components/ui/Input';
+import Button from '../components/ui/Button';
 import { useAuthStore } from '../store/authStore';
 import SuccessModal from '../components/ui/SuccessModal';
+import { classifyAuthError } from '../utils/authErrors';
 
 const LoginPage = () => {
   const navigate = useNavigate();
-  const { login } = useAuthStore();
+  const { login, resendConfirmationEmail } = useAuthStore();
   const [isLoading, setIsLoading] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [error, setError] = useState('');
+  const [needsConfirmation, setNeedsConfirmation] = useState(false);
+  const [resendSuccess, setResendSuccess] = useState('');
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -31,88 +36,86 @@ const LoginPage = () => {
       ...prev,
       [name]: value,
     }));
-    // Clear error when user starts typing
     if (error) setError('');
+    if (needsConfirmation) setNeedsConfirmation(false);
+    if (resendSuccess) setResendSuccess('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setError('');
+    setNeedsConfirmation(false);
+    setResendSuccess('');
 
     try {
-      console.log('Starting login process...');
       await login(formData.email, formData.password);
-      console.log('Login completed successfully, showing success modal');
       setShowSuccessModal(true);
-    } catch (error: any) {
-      console.error('Login error in component:', error);
-      
-      // Check for Supabase specific error codes and messages
-      const errorMessage = error?.message || '';
-      const errorCode = error?.code || '';
-      
-      if (
-        errorCode === 'invalid_credentials' || 
-        errorMessage.includes('Invalid login credentials') ||
-        errorMessage.includes('invalid_credentials')
-      ) {
+    } catch (err: unknown) {
+      const classified = classifyAuthError(err);
+
+      if (classified.kind === 'invalid_credentials') {
         setShowIncorrectPasswordModal(true);
-      } else if (
-        errorCode === 'user_not_found' ||
-        errorMessage.includes('user not found') ||
-        errorMessage.includes('User not found')
-      ) {
+      } else if (classified.kind === 'user_not_found') {
         setShowAccountNotExistModal(true);
-      } else if (
-        errorMessage.includes('Email not confirmed') ||
-        errorMessage.includes('email not confirmed')
-      ) {
-        setError('Please confirm your email address before signing in. Check your inbox for the confirmation link.');
+      } else if (classified.kind === 'email_not_confirmed') {
+        setNeedsConfirmation(true);
+        setError(classified.message);
       } else {
-        // Generic error message for other cases
-        setError('Login failed. Please check your credentials and try again.');
+        setError(classified.message);
       }
     } finally {
       setIsLoading(false);
     }
   };
 
+  const handleResendConfirmation = async () => {
+    setIsResending(true);
+    setResendSuccess('');
+    try {
+      await resendConfirmationEmail(formData.email);
+      setResendSuccess(
+        `Confirmation email sent to ${formData.email.trim()}. Please check your inbox and spam folder.`
+      );
+    } catch (err: unknown) {
+      const classified = classifyAuthError(err);
+      setError(classified.message);
+    } finally {
+      setIsResending(false);
+    }
+  };
+
   const handleCloseSuccessModal = () => {
-    console.log('Closing success modal and navigating to dashboard');
     setShowSuccessModal(false);
     navigate('/dashboard');
   };
 
-  const handleCloseIncorrectPasswordModal = () => {
-    setShowIncorrectPasswordModal(false);
-  };
-
-  const handleCloseAccountNotExistModal = () => {
-    setShowAccountNotExistModal(false);
-  };
-
   return (
     <>
-      <div className="min-h-screen bg-white flex items-center justify-center p-4">
+      <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] flex items-center justify-center p-4 py-12">
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
-            <h1 className="text-4xl font-bold text-orange-600 mb-2">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary-600 mb-1.5">
+              RentWheels Account
+            </p>
+            <h1 className="font-display text-4xl font-bold uppercase tracking-tight text-secondary-900 mb-1">
               Welcome Back
             </h1>
-            <p className="text-gray-600">Sign in to your account to continue</p>
+            <p className="text-sm text-secondary-600">
+              Sign in to manage bookings and listed vehicles
+            </p>
           </div>
 
-          <Card className="bg-white shadow-lg border border-gray-100">
+          <Card className="bg-white">
             <CardHeader>
-              <h2 className="text-2xl font-semibold text-gray-900">Sign In</h2>
-              <p className="text-gray-600 text-sm">
+              <h2 className="text-lg font-bold text-secondary-900">Sign In</h2>
+              <p className="text-secondary-500 text-xs mt-0.5">
                 Please enter your credentials
               </p>
             </CardHeader>
 
             <CardContent>
-              <form onSubmit={handleSubmit} className="space-y-6">
+              <form onSubmit={handleSubmit} className="space-y-5">
                 <Input
                   id="email"
                   name="email"
@@ -121,11 +124,9 @@ const LoginPage = () => {
                   placeholder="Enter your email"
                   value={formData.email}
                   onChange={handleInputChange}
-                  leftIcon={<Mail size={18} className="text-orange-500" />}
+                  leftIcon={<Mail size={16} className="text-primary-600" />}
                   required
                   autoComplete="email"
-                  className="bg-white border-gray-200 text-gray-900 placeholder-gray-400"
-                  labelClassName="text-gray-700"
                 />
 
                 <Input
@@ -136,80 +137,84 @@ const LoginPage = () => {
                   placeholder="Enter your password"
                   value={formData.password}
                   onChange={handleInputChange}
-                  leftIcon={<Lock size={18} className="text-orange-500" />}
+                  leftIcon={<Lock size={16} className="text-primary-600" />}
                   required
                   autoComplete="current-password"
-                  className="bg-white border-gray-200 text-gray-900 placeholder-gray-400"
-                  labelClassName="text-gray-700"
                 />
 
                 {error && (
-                  <div className="flex items-center gap-2 text-red-600 text-sm bg-red-50 p-3 rounded-md">
-                    <AlertCircle size={16} />
-                    <span>{error}</span>
+                  <div className="bg-red-50 border border-red-200 rounded-sm p-3.5 space-y-2.5">
+                    <div className="flex items-start gap-2 text-red-700 text-sm">
+                      <AlertCircle size={16} className="flex-shrink-0 mt-0.5" />
+                      <span>{error}</span>
+                    </div>
+                    {needsConfirmation && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        fullWidth
+                        isLoading={isResending}
+                        onClick={handleResendConfirmation}
+                      >
+                        Resend Confirmation Email
+                      </Button>
+                    )}
                   </div>
                 )}
 
-                <button
+                {resendSuccess && (
+                  <div className="bg-green-50 border border-green-200 rounded-sm p-3 flex items-start gap-2 text-green-800 text-sm">
+                    <CheckCircle size={16} className="flex-shrink-0 mt-0.5" />
+                    <span>{resendSuccess}</span>
+                  </div>
+                )}
+
+                <Button
                   type="submit"
-                  disabled={isLoading}
-                  className={`w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white
-                    ${
-                      isLoading
-                        ? 'bg-orange-400 cursor-not-allowed'
-                        : 'bg-orange-500 hover:bg-orange-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-500'
-                    } transition-all duration-200`}
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  isLoading={isLoading}
                 >
                   {isLoading ? 'Signing in...' : 'Sign In'}
-                </button>
+                </Button>
               </form>
             </CardContent>
 
-            <CardFooter className="text-center border-t border-gray-100">
-              <p className="text-sm text-gray-600">
-                Don't have an account?{' '}
+            <CardFooter className="text-center">
+              <p className="text-sm text-secondary-600">
+                Don&apos;t have an account?{' '}
                 <Link
                   to="/signup"
-                  className="font-medium text-orange-600 hover:text-orange-500 transition-colors duration-200"
+                  className="font-semibold text-primary-600 hover:text-primary-700 transition-colors"
                 >
                   Sign up
                 </Link>
               </p>
             </CardFooter>
           </Card>
-
-          <div className="mt-8 text-center">
-            <Link
-              to="/forgot-password"
-              className="text-sm text-gray-600 hover:text-orange-600 transition-colors duration-200"
-            >
-              Forgot your password?
-            </Link>
-          </div>
         </div>
       </div>
 
-      {/* Success Modal */}
       <SuccessModal
         isOpen={showSuccessModal}
         onClose={handleCloseSuccessModal}
         title="Login Successful!"
         message="Welcome back! You have successfully logged in to your account."
       />
-      
-      {/* Incorrect Password Modal */}
+
       <SuccessModal
         isOpen={showIncorrectPasswordModal}
-        onClose={handleCloseIncorrectPasswordModal}
-        title="Incorrect Password"
-        message="The password you entered is incorrect. Please try again."
+        onClose={() => setShowIncorrectPasswordModal(false)}
+        title="Invalid Credentials"
+        message="The email or password you entered is incorrect. Please try again or create a new account."
         error
       />
-      
-      {/* Account Not Exist Modal */}
+
       <SuccessModal
         isOpen={showAccountNotExistModal}
-        onClose={handleCloseAccountNotExistModal}
+        onClose={() => setShowAccountNotExistModal(false)}
         title="Account Doesn't Exist"
         message="No account found with this email address. Please check your email or sign up."
         error

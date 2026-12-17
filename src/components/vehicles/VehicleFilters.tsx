@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
+import { useSearchParams } from 'react-router-dom';
 import { Search, Filter, MapPin, X } from 'lucide-react';
 import Input from '../ui/Input';
 import Button from '../ui/Button';
@@ -14,17 +15,21 @@ interface FiltersFormData {
   priceMin: string;
   priceMax: string;
   type: 'car' | 'bike' | 'all' | '';
+  availability: 'available' | 'all' | 'unavailable';
+}
+
+function getAvailabilityValue(
+  available: boolean | undefined
+): FiltersFormData['availability'] {
+  if (available === undefined) return 'all';
+  return available ? 'available' : 'unavailable';
 }
 
 const VehicleFilters: React.FC = () => {
   const { filters, setFilters, clearFilters } = useVehicleStore();
+  const [, setSearchParams] = useSearchParams();
 
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { isDirty },
-  } = useForm<FiltersFormData>({
+  const { register, handleSubmit, reset } = useForm<FiltersFormData>({
     defaultValues: {
       searchQuery: filters.searchQuery || '',
       location: filters.location || '',
@@ -32,24 +37,58 @@ const VehicleFilters: React.FC = () => {
       priceMin: filters.priceMin?.toString() || '',
       priceMax: filters.priceMax?.toString() || '',
       type: filters.type || '',
+      availability: getAvailabilityValue(filters.available),
     },
   });
 
+  useEffect(() => {
+    reset({
+      searchQuery: filters.searchQuery || '',
+      location: filters.location || '',
+      category: filters.category || '',
+      priceMin: filters.priceMin?.toString() || '',
+      priceMax: filters.priceMax?.toString() || '',
+      type: filters.type || '',
+      availability: getAvailabilityValue(filters.available),
+    });
+  }, [filters, reset]);
+
+  const hasActiveFilters = Boolean(
+    filters.searchQuery ||
+      filters.location ||
+      filters.category ||
+      filters.priceMin !== undefined ||
+      filters.priceMax !== undefined ||
+      filters.available !== true ||
+      (filters.type && filters.type !== 'all')
+  );
+
   const onSubmit = (data: FiltersFormData) => {
     const newFilters = {
-      searchQuery: data.searchQuery,
-      location: data.location,
-      category: data.category as CategoryType | undefined,
-      priceMin: data.priceMin ? parseInt(data.priceMin) : undefined,
-      priceMax: data.priceMax ? parseInt(data.priceMax) : undefined,
-      available: true,
+      searchQuery: data.searchQuery.trim() || undefined,
+      location: data.location.trim() || undefined,
+      category: (data.category || undefined) as CategoryType | undefined,
+      priceMin: data.priceMin ? parseInt(data.priceMin, 10) : undefined,
+      priceMax: data.priceMax ? parseInt(data.priceMax, 10) : undefined,
+      available:
+        data.availability === 'all'
+          ? undefined
+          : data.availability === 'available',
       type: data.type === '' ? undefined : data.type,
     };
 
+    const nextParams = new URLSearchParams();
+    if (newFilters.location) nextParams.set('location', newFilters.location);
+    if (newFilters.category) nextParams.set('category', newFilters.category);
+    if (newFilters.type && newFilters.type !== 'all') {
+      nextParams.set('type', newFilters.type);
+    }
+    setSearchParams(nextParams, { replace: true });
     setFilters(newFilters);
   };
 
   const handleClearFilters = () => {
+    setSearchParams({}, { replace: true });
     clearFilters();
     reset({
       searchQuery: '',
@@ -58,22 +97,24 @@ const VehicleFilters: React.FC = () => {
       priceMin: '',
       priceMax: '',
       type: '',
+      availability: 'available',
     });
   };
 
   return (
-    <Card className="p-4 mb-6 sticky top-20">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-secondary-900 flex items-center">
-          <Filter size={18} className="mr-2" />
+    <Card className="p-5 sticky top-20">
+      <div className="flex items-center justify-between mb-4 pb-3 border-b border-secondary-200">
+        <h2 className="text-sm font-bold uppercase tracking-wider text-secondary-900 flex items-center">
+          <Filter size={16} className="mr-2 text-primary-600" />
           Filters
         </h2>
-        {isDirty && (
+        {hasActiveFilters && (
           <button
+            type="button"
             onClick={handleClearFilters}
-            className="text-sm text-primary-600 hover:text-primary-700 flex items-center"
+            className="text-xs font-semibold uppercase tracking-wider text-primary-600 hover:text-primary-700 flex items-center"
           >
-            <X size={16} className="mr-1" />
+            <X size={14} className="mr-1" />
             Clear
           </button>
         )}
@@ -83,7 +124,7 @@ const VehicleFilters: React.FC = () => {
         <div>
           <Input
             placeholder="Search by make or model"
-            leftIcon={<Search size={18} />}
+            leftIcon={<Search size={16} />}
             {...register('searchQuery')}
             fullWidth
           />
@@ -92,18 +133,40 @@ const VehicleFilters: React.FC = () => {
         <div>
           <Input
             placeholder="Location"
-            leftIcon={<MapPin size={18} />}
+            leftIcon={<MapPin size={16} />}
             {...register('location')}
             fullWidth
           />
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-secondary-700 mb-1">
+          <label
+            htmlFor="filter-availability"
+            className="block text-xs font-semibold uppercase tracking-wider text-secondary-600 mb-1.5"
+          >
+            Availability
+          </label>
+          <select
+            id="filter-availability"
+            className="w-full rounded-sm border border-secondary-300 py-2.5 px-3 bg-white text-sm text-secondary-900 focus:outline-none focus:border-secondary-900 focus:ring-1 focus:ring-primary-600"
+            {...register('availability')}
+          >
+            <option value="available">Available Now</option>
+            <option value="all">All Live Fleet</option>
+            <option value="unavailable">Currently Unavailable</option>
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor="filter-type"
+            className="block text-xs font-semibold uppercase tracking-wider text-secondary-600 mb-1.5"
+          >
             Vehicle Type
           </label>
           <select
-            className="w-full rounded-md border border-secondary-300 py-2 px-4 bg-white text-secondary-900 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+            id="filter-type"
+            className="w-full rounded-sm border border-secondary-300 py-2.5 px-3 bg-white text-sm text-secondary-900 focus:outline-none focus:border-secondary-900 focus:ring-1 focus:ring-primary-600"
             {...register('type')}
           >
             <option value="">All Types</option>
@@ -113,11 +176,15 @@ const VehicleFilters: React.FC = () => {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-secondary-700 mb-1">
+          <label
+            htmlFor="filter-category"
+            className="block text-xs font-semibold uppercase tracking-wider text-secondary-600 mb-1.5"
+          >
             Vehicle Category
           </label>
           <select
-            className="w-full rounded-md border border-secondary-300 py-2 px-4 bg-white text-secondary-900 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+            id="filter-category"
+            className="w-full rounded-sm border border-secondary-300 py-2.5 px-3 bg-white text-sm text-secondary-900 focus:outline-none focus:border-secondary-900 focus:ring-1 focus:ring-primary-600"
             {...register('category')}
           >
             <option value="">All Categories</option>
@@ -133,7 +200,7 @@ const VehicleFilters: React.FC = () => {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-secondary-700 mb-1">
+          <label className="block text-xs font-semibold uppercase tracking-wider text-secondary-600 mb-1.5">
             Price Range (per day)
           </label>
           <div className="grid grid-cols-2 gap-2">

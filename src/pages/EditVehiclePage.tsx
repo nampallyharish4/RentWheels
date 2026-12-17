@@ -1,20 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import { ArrowLeft, AlertCircle } from 'lucide-react';
 import Button from '../components/ui/Button';
 import Card, { CardContent, CardHeader } from '../components/ui/Card';
 import { useVehicleStore } from '../store/vehicleStore';
 import { useAuthStore } from '../store/authStore';
 import type { Vehicle } from '../types';
 import SuccessModal from '../components/ui/SuccessModal';
+import VehicleImage from '../components/vehicles/VehicleImage';
+import { normalizeCatalogVehicleId } from '../utils/vehicleDisplay';
 
-// Simple ToggleSwitch component
 const ToggleSwitch: React.FC<{
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
 }> = ({ checked, onChange, label }) => {
   return (
-    <label className="flex items-center cursor-pointer">
+    <label className="inline-flex items-center cursor-pointer select-none">
       <div className="relative">
         <input
           type="checkbox"
@@ -23,34 +25,34 @@ const ToggleSwitch: React.FC<{
           onChange={(e) => onChange(e.target.checked)}
         />
         <div
-          className={`block w-14 h-8 rounded-full transition-colors duration-300 ease-in-out ${
-            checked ? 'bg-green-500' : 'bg-red-500'
+          className={`block w-12 h-6 rounded-sm transition-colors duration-200 ${
+            checked ? 'bg-emerald-600' : 'bg-secondary-300'
           }`}
-        ></div>
+        />
         <div
-          className={`dot absolute left-1 top-1 bg-white w-6 h-6 rounded-full transition-transform duration-300 ease-in-out ${
-            checked ? 'transform translate-x-6' : ''
+          className={`absolute left-1 top-1 bg-white w-4 h-4 rounded-sm shadow-xs transition-transform duration-200 ${
+            checked ? 'translate-x-6' : ''
           }`}
-        ></div>
+        />
       </div>
-      <div className="ml-3 text-gray-700 font-medium">{label}</div>
+      <span className="ml-3 text-sm font-medium text-secondary-800">
+        {label}
+      </span>
     </label>
   );
 };
 
-// Form data will be a subset of Vehicle, focusing on editable fields.
-// Ensure price is handled as string for form input, and converted.
 interface EditVehicleFormData {
   make: string;
   model: string;
   year: string;
-  price: string; // Corresponds to dailyRate, handled as string
+  price: string;
   category: string;
   description: string;
   imageUrl: string;
   location: string;
   available: boolean;
-  type: 'car' | 'bike'; // Add vehicle type
+  type: 'car' | 'bike';
 }
 
 const vehicleCategories: string[] = [
@@ -64,34 +66,31 @@ const vehicleCategories: string[] = [
   'electric',
 ];
 
+const fieldClass =
+  'mt-1.5 block w-full rounded-sm border border-secondary-300 bg-white px-3.5 py-2.5 text-sm text-secondary-900 placeholder:text-secondary-400 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-600/20';
+
+const labelClass =
+  'block text-xs font-semibold uppercase tracking-wider text-secondary-700';
+
 const EditVehiclePage: React.FC = () => {
-  const { id: vehicleId } = useParams<{ id: string }>();
+  const { id: rawVehicleId } = useParams<{ id: string }>();
+  const vehicleId = rawVehicleId ? normalizeCatalogVehicleId(rawVehicleId) : '';
   const navigate = useNavigate();
-  const {
-    fetchVehicleById,
-    selectedVehicle,
-    updateVehicle,
-    isLoading,
-    error: storeError,
-  } = useVehicleStore();
+  const { fetchVehicleById, selectedVehicle, updateVehicle, isLoading } =
+    useVehicleStore();
   const { profile } = useAuthStore();
 
   const [formData, setFormData] = useState<EditVehicleFormData | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [pageMessage, setPageMessage] = useState<string | null>(null);
-
-  // State for success modal
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
-  const [successModalTitle, setSuccessModalTitle] = useState('');
-  const [successModalMessage, setSuccessModalMessage] = useState('');
 
   useEffect(() => {
     if (vehicleId) {
       fetchVehicleById(vehicleId);
     } else {
-      setPageMessage('No vehicle ID provided.');
-      navigate('/dashboard');
+      navigate('/vehicles/list');
     }
   }, [vehicleId, fetchVehicleById, navigate]);
 
@@ -111,7 +110,7 @@ const EditVehiclePage: React.FC = () => {
         imageUrl: selectedVehicle.imageUrl,
         location: selectedVehicle.location,
         available: selectedVehicle.available,
-        type: selectedVehicle.type, // Initialize type from selectedVehicle
+        type: selectedVehicle.type,
       });
       setPageMessage(null);
     }
@@ -128,9 +127,9 @@ const EditVehiclePage: React.FC = () => {
       ...formData,
       [name]: value,
     });
+    if (submitError) setSubmitError(null);
   };
 
-  // Dedicated handler for the available toggle switch
   const handleAvailableToggle = (checked: boolean) => {
     if (!formData) return;
     setFormData({
@@ -148,7 +147,7 @@ const EditVehiclePage: React.FC = () => {
       selectedVehicle?.ownerId !== profile.id
     ) {
       setSubmitError(
-        'Form data is missing, or you are not authorized. Please refresh.'
+        'Form data is missing or you are not authorized to edit this vehicle.'
       );
       return;
     }
@@ -158,12 +157,12 @@ const EditVehiclePage: React.FC = () => {
 
     try {
       if (
-        !formData.make ||
-        !formData.model ||
+        !formData.make.trim() ||
+        !formData.model.trim() ||
         !formData.year ||
         !formData.price ||
-        !formData.imageUrl ||
-        !formData.location ||
+        !formData.imageUrl.trim() ||
+        !formData.location.trim() ||
         !formData.category ||
         !formData.type
       ) {
@@ -173,23 +172,19 @@ const EditVehiclePage: React.FC = () => {
       }
 
       const vehicleUpdateData: Partial<Vehicle> = {
-        make: formData.make,
-        model: formData.model,
+        make: formData.make.trim(),
+        model: formData.model.trim(),
         year: parseInt(formData.year, 10),
         dailyRate: parseFloat(formData.price),
         category: formData.category,
-        description: formData.description,
-        imageUrl: formData.imageUrl,
-        location: formData.location,
-        available: formData.available, // Use boolean directly
-        type: formData.type, // Include type in update data
+        description: formData.description.trim(),
+        imageUrl: formData.imageUrl.trim(),
+        location: formData.location.trim(),
+        available: formData.available,
+        type: formData.type,
       };
 
       await updateVehicle(vehicleId, vehicleUpdateData);
-      setSuccessModalTitle('Vehicle Updated!');
-      setSuccessModalMessage(
-        'The vehicle details have been successfully updated.'
-      );
       setIsSuccessModalOpen(true);
     } catch (error) {
       console.error('Failed to update vehicle:', error);
@@ -203,243 +198,259 @@ const EditVehiclePage: React.FC = () => {
 
   const handleSuccessModalClose = () => {
     setIsSuccessModalOpen(false);
-    navigate(`/vehicles/list`);
+    navigate('/vehicles/list');
   };
 
   if (isLoading && !formData && !pageMessage) {
     return (
-      <div className="container mx-auto px-4 py-8 text-center">
-        Loading vehicle details...
+      <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] flex flex-col items-center justify-center p-4">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600 mb-3" />
+        <p className="text-sm text-secondary-600">Loading vehicle details...</p>
       </div>
     );
   }
 
   if (pageMessage) {
     return (
-      <div className="container mx-auto px-4 py-8 text-center text-red-600">
-        {pageMessage}
-      </div>
-    );
-  }
-
-  if (!formData && !isLoading) {
-    return (
-      <div className="container mx-auto px-4 py-8 text-center">
-        Vehicle not found or an error occurred.
+      <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] flex flex-col items-center justify-center p-4 text-center">
+        <p className="text-red-600 font-medium mb-4">{pageMessage}</p>
+        <Link to="/vehicles/list">
+          <Button variant="outline">Back to My Listed Vehicles</Button>
+        </Link>
       </div>
     );
   }
 
   if (!formData) {
     return (
-      <div className="container mx-auto px-4 py-8 text-center">
-        Preparing form...
+      <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] flex flex-col items-center justify-center p-4 text-center">
+        <p className="text-secondary-600 mb-4">
+          Vehicle not found or unavailable.
+        </p>
+        <Link to="/vehicles/list">
+          <Button variant="outline">Back to My Listed Vehicles</Button>
+        </Link>
       </div>
     );
   }
 
   return (
-    <div className="container mx-auto max-w-4xl px-4 py-8">
-      <Card>
-        <CardHeader>
-          <h1 className="text-2xl font-bold text-gray-900">
-            Edit Vehicle Details
-          </h1>
-          <p className="text-gray-600">
-            Update the information for your vehicle.
-          </p>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label
-                  htmlFor="make"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Make *
-                </label>
-                <input
-                  type="text"
-                  name="make"
-                  id="make"
-                  value={formData.make}
-                  onChange={handleChange}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-orange-500 focus:ring-orange-500 sm:text-sm"
-                  required
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="model"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Model *
-                </label>
-                <input
-                  type="text"
-                  name="model"
-                  id="model"
-                  value={formData.model}
-                  onChange={handleChange}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-orange-500 focus:ring-orange-500 sm:text-sm"
-                  required
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="year"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Year *
-                </label>
-                <input
-                  type="number"
-                  name="year"
-                  id="year"
-                  value={formData.year}
-                  onChange={handleChange}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-orange-500 focus:ring-orange-500 sm:text-sm"
-                  required
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="price"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Price per day (₹) *
-                </label>
-                <input
-                  type="number"
-                  name="price"
-                  id="price"
-                  value={formData.price}
-                  onChange={handleChange}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-orange-500 focus:ring-orange-500 sm:text-sm"
-                  step="0.01"
-                  required
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="type"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Type *
-                </label>
-                <select
-                  id="type"
-                  name="type"
-                  value={formData.type}
-                  onChange={handleChange}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-orange-500 focus:ring-orange-500 sm:text-sm"
-                  required
-                >
-                  <option value="car">Car</option>
-                  <option value="bike">Bike</option>
-                </select>
-              </div>
-              <div>
-                <label
-                  htmlFor="category"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Category *
-                </label>
-                <select
-                  id="category"
-                  name="category"
-                  value={formData.category}
-                  onChange={handleChange}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-orange-500 focus:ring-orange-500 sm:text-sm"
-                  required
-                >
-                  {vehicleCategories.map((category) => (
-                    <option key={category} value={category}>
-                      {category.charAt(0).toUpperCase() + category.slice(1)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="md:col-span-2">
-                <label
-                  htmlFor="location"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Location (City, State) *
-                </label>
-                <input
-                  type="text"
-                  name="location"
-                  id="location"
-                  value={formData.location}
-                  onChange={handleChange}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-orange-500 focus:ring-orange-500 sm:text-sm"
-                  required
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label
-                  htmlFor="imageUrl"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Image URL *
-                </label>
-                <input
-                  type="url"
-                  name="imageUrl"
-                  id="imageUrl"
-                  value={formData.imageUrl}
-                  onChange={handleChange}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-orange-500 focus:ring-orange-500 sm:text-sm"
-                  required
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label
-                  htmlFor="description"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Detailed Description
-                </label>
-                <textarea
-                  name="description"
-                  id="description"
-                  rows={3}
-                  value={formData.description}
-                  onChange={handleChange}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-orange-500 focus:ring-orange-500 sm:text-sm"
-                ></textarea>
-              </div>
-              <div className="md:col-span-2 flex items-center">
-                <ToggleSwitch
-                  label="Available for rent"
-                  checked={formData.available}
-                  onChange={handleAvailableToggle}
-                />
-              </div>
-            </div>
+    <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F8] py-8 px-4">
+      <div className="container mx-auto max-w-3xl">
+        <div className="mb-4">
+          <Link
+            to="/vehicles/list"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-secondary-600 hover:text-primary-600 transition-colors"
+          >
+            <ArrowLeft size={14} />
+            Back to My Listed Vehicles
+          </Link>
+        </div>
 
-            {submitError && (
-              <div className="text-red-600 text-sm mt-2">{submitError}</div>
-            )}
+        <Card>
+          <CardHeader>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary-600 mb-1">
+              Fleet Update
+            </p>
+            <h1 className="font-display text-3xl font-bold uppercase tracking-tight text-secondary-900">
+              Edit Vehicle Details
+            </h1>
+            <p className="text-sm text-secondary-600 mt-1">
+              Update pricing, specifications, or availability for your vehicle.
+            </p>
+          </CardHeader>
 
-            <div className="flex justify-end">
-              <Button type="submit" isLoading={isSubmitting}>
-                Save Changes
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+          <CardContent>
+            <form onSubmit={handleSubmit} className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div>
+                  <label htmlFor="make" className={labelClass}>
+                    Make *
+                  </label>
+                  <input
+                    type="text"
+                    name="make"
+                    id="make"
+                    value={formData.make}
+                    onChange={handleChange}
+                    className={fieldClass}
+                    required
+                  />
+                </div>
 
-      <SuccessModal
-        isOpen={isSuccessModalOpen}
-        onClose={handleSuccessModalClose}
-        title={successModalTitle}
-        message={successModalMessage}
-      />
+                <div>
+                  <label htmlFor="model" className={labelClass}>
+                    Model *
+                  </label>
+                  <input
+                    type="text"
+                    name="model"
+                    id="model"
+                    value={formData.model}
+                    onChange={handleChange}
+                    className={fieldClass}
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="year" className={labelClass}>
+                    Year *
+                  </label>
+                  <input
+                    type="number"
+                    name="year"
+                    id="year"
+                    value={formData.year}
+                    onChange={handleChange}
+                    className={`${fieldClass} tabular-nums`}
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="price" className={labelClass}>
+                    Price per Day (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    name="price"
+                    id="price"
+                    value={formData.price}
+                    onChange={handleChange}
+                    className={`${fieldClass} tabular-nums`}
+                    step="50"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="type" className={labelClass}>
+                    Type *
+                  </label>
+                  <select
+                    id="type"
+                    name="type"
+                    value={formData.type}
+                    onChange={handleChange}
+                    className={fieldClass}
+                    required
+                  >
+                    <option value="car">Car</option>
+                    <option value="bike">Bike</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="category" className={labelClass}>
+                    Category *
+                  </label>
+                  <select
+                    id="category"
+                    name="category"
+                    value={formData.category}
+                    onChange={handleChange}
+                    className={fieldClass}
+                    required
+                  >
+                    {vehicleCategories.map((category) => (
+                      <option key={category} value={category}>
+                        {category.charAt(0).toUpperCase() + category.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="md:col-span-2">
+                  <label htmlFor="location" className={labelClass}>
+                    Location (City, State) *
+                  </label>
+                  <input
+                    type="text"
+                    name="location"
+                    id="location"
+                    value={formData.location}
+                    onChange={handleChange}
+                    className={fieldClass}
+                    required
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-2.5">
+                  <label htmlFor="imageUrl" className={labelClass}>
+                    Image Path or URL *
+                  </label>
+                  <input
+                    type="text"
+                    name="imageUrl"
+                    id="imageUrl"
+                    value={formData.imageUrl}
+                    onChange={handleChange}
+                    className={fieldClass}
+                    required
+                  />
+                  {formData.imageUrl && (
+                    <div className="rounded-sm border border-secondary-200 bg-[#FAFAFB] overflow-hidden max-w-xs">
+                      <VehicleImage
+                        src={formData.imageUrl}
+                        alt={`${formData.make} ${formData.model}`}
+                        className="w-full h-36 object-cover"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="md:col-span-2">
+                  <label htmlFor="description" className={labelClass}>
+                    Detailed Description
+                  </label>
+                  <textarea
+                    name="description"
+                    id="description"
+                    rows={3}
+                    value={formData.description}
+                    onChange={handleChange}
+                    className={fieldClass}
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <ToggleSwitch
+                    label="Available for rent"
+                    checked={formData.available}
+                    onChange={handleAvailableToggle}
+                  />
+                </div>
+              </div>
+
+              {submitError && (
+                <div className="p-3 bg-red-50 text-red-700 border border-red-200 rounded-sm text-sm flex items-start gap-2">
+                  <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
+                  <span>{submitError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-3 pt-2 border-t border-secondary-200">
+                <Link to="/vehicles/list">
+                  <Button type="button" variant="outline">
+                    Cancel
+                  </Button>
+                </Link>
+                <Button type="submit" isLoading={isSubmitting}>
+                  Save Changes
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        <SuccessModal
+          isOpen={isSuccessModalOpen}
+          onClose={handleSuccessModalClose}
+          title="Vehicle Updated!"
+          message="Your vehicle listing has been updated cleanly."
+        />
+      </div>
     </div>
   );
 };

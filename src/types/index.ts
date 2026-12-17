@@ -23,13 +23,23 @@ export interface Booking {
   endDate: string;
   totalPrice: number;
   status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
-  ownerDecision?: 'pending' | 'accepted' | 'rejected';
+  ownerDecision?: 'pending' | 'accepted' | 'rejected' | null;
   pickupAddress: string;
   dropoffAddress: string;
   paymentId: string | null;
   createdAt: string;
   updatedAt: string;
   vehicle?: Pick<Vehicle, 'make' | 'model' | 'year' | 'imageUrl'>;
+}
+
+export interface BookingMessage {
+  id: string;
+  bookingId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: 'owner' | 'renter';
+  content: string;
+  createdAt: string;
 }
 
 export interface Payment {

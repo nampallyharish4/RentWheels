@@ -1,17 +1,28 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { supabase } from '../lib/supabase';
+import { realtimeClient } from '../lib/realtimeClient';
 
 interface UserProfile {
   id: string;
   email: string;
   full_name?: string;
+  phone_number?: string;
+  avatar_url?: string;
   created_at?: string;
 }
 
+interface AuthUser {
+  id: string;
+  email: string;
+  emailConfirmed?: boolean;
+}
+
 interface AuthState {
+  user: AuthUser | null;
   profile: UserProfile | null;
   isLoading: boolean;
+  isInitialized: boolean;
   error: string | null;
   message: string | null;
 
@@ -20,8 +31,9 @@ interface AuthState {
   signup: (
     email: string,
     password: string,
-    profileData?: { firstName?: string; lastName?: string }
-  ) => Promise<void>;
+    profileData?: string | { firstName?: string; lastName?: string }
+  ) => Promise<string | void>;
+  resendConfirmationEmail: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   loadProfile: () => Promise<void>;
   updateProfile: (profile: Partial<UserProfile>) => Promise<void>;
@@ -31,56 +43,58 @@ interface AuthState {
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
+      user: null,
       profile: null,
       isLoading: false,
+      isInitialized: false,
       error: null,
       message: null,
 
       login: async (email: string, password: string) => {
         set({ isLoading: true, error: null, message: null });
-        console.log('Attempting login with:', { email });
 
         try {
           const { data, error } = await supabase.auth.signInWithPassword({
-            email,
+            email: email.trim(),
             password,
           });
 
           if (error) {
-            console.error('Supabase auth error:', error);
             set({ error: error.message, isLoading: false });
             throw error;
           }
 
           if (data.user) {
-            console.log('Login successful, user data:', data.user);
-            
-            // Try to load profile, but don't fail if it doesn't exist yet
+            set({
+              user: {
+                id: data.user.id,
+                email: data.user.email || email,
+                emailConfirmed: Boolean(data.user.email_confirmed_at ?? true),
+              },
+            });
+
             try {
               await get().loadProfile();
-              console.log('Profile loaded successfully');
-            } catch (profileError) {
-              console.warn('Profile loading failed, but login was successful:', profileError);
-              // Create a basic profile from auth user data
+            } catch {
               set({
                 profile: {
                   id: data.user.id,
                   email: data.user.email || email,
-                  full_name: data.user.user_metadata?.full_name || null,
+                  full_name: data.user.user_metadata?.full_name || undefined,
                   created_at: data.user.created_at,
                 },
               });
             }
-            
+
             set({ isLoading: false, error: null });
-            return; // Success - don't throw here!
-          } else {
-            const errorMsg = 'Login failed - no user data received';
-            set({ isLoading: false, error: errorMsg });
-            throw new Error(errorMsg);
+            void realtimeClient.refreshAuth();
+            return;
           }
+
+          const errorMsg = 'Login failed - no user data received';
+          set({ isLoading: false, error: errorMsg });
+          throw new Error(errorMsg);
         } catch (error) {
-          console.error('Login catch block:', error);
           set({ isLoading: false });
           throw error;
         }
@@ -89,39 +103,98 @@ export const useAuthStore = create<AuthState>()(
       signup: async (
         email: string,
         password: string,
-        fullName?: string
+        profileData?: string | { firstName?: string; lastName?: string }
       ) => {
         try {
           set({ isLoading: true, error: null, message: null });
-          console.log('Starting signup process for:', email);
-          
+
+          const cleanEmail = email.trim();
+          const fullName =
+            typeof profileData === 'string'
+              ? profileData
+              : [profileData?.firstName, profileData?.lastName]
+                  .filter(Boolean)
+                  .join(' ');
+
           const { data, error } = await supabase.auth.signUp({
-            email,
+            email: cleanEmail,
             password,
             options: {
               emailRedirectTo: `${window.location.origin}/login`,
               data: {
-                email: email,
+                email: cleanEmail,
                 full_name: fullName || '',
               },
             },
           });
 
           if (error) {
-            console.error('Signup error:', error);
             set({ error: error.message, isLoading: false });
             throw error;
           }
 
-          console.log('Signup successful:', data);
-          
+          const hasSession = Boolean(data.session);
+
+          if (hasSession && data.user) {
+            set({
+              user: {
+                id: data.user.id,
+                email: data.user.email || cleanEmail,
+                emailConfirmed: true,
+              },
+            });
+            try {
+              await get().loadProfile();
+            } catch {
+              set({
+                profile: {
+                  id: data.user.id,
+                  email: data.user.email || cleanEmail,
+                  full_name: fullName || undefined,
+                  created_at: data.user.created_at,
+                },
+              });
+            }
+            set({
+              message: 'Account created! Welcome to RentWheels.',
+              isLoading: false,
+            });
+            void realtimeClient.refreshAuth();
+            return '/dashboard';
+          }
+
           set({
-            message: 'Registration successful! Please check your email to verify your account.',
+            user: data.user
+              ? {
+                  id: data.user.id,
+                  email: data.user.email || cleanEmail,
+                  emailConfirmed: Boolean(data.user.email_confirmed_at),
+                }
+              : null,
+            message:
+              'Registration successful! Please check your email to verify your account.',
             isLoading: false,
           });
+          return '/verify-email';
         } catch (error) {
-          console.error('Signup catch block:', error);
           set({ isLoading: false });
+          throw error;
+        }
+      },
+
+      resendConfirmationEmail: async (email: string) => {
+        const cleanEmail = email.trim();
+        if (!cleanEmail) {
+          throw new Error('Please enter your email address first.');
+        }
+        const { error } = await supabase.auth.resend({
+          type: 'signup',
+          email: cleanEmail,
+          options: {
+            emailRedirectTo: `${window.location.origin}/login`,
+          },
+        });
+        if (error) {
           throw error;
         }
       },
@@ -134,8 +207,9 @@ export const useAuthStore = create<AuthState>()(
             set({ error: (error as Error).message, isLoading: false });
             throw error;
           }
-          set({ profile: null, isLoading: false });
-        } catch (error) {
+          realtimeClient.disconnect();
+          set({ user: null, profile: null, isLoading: false });
+        } catch {
           set({ isLoading: false });
         }
       },
@@ -153,19 +227,25 @@ export const useAuthStore = create<AuthState>()(
           if (userError) {
             // Handle "Auth session missing!" as a non-error state
             if (userError.message === 'Auth session missing!') {
-              set({ profile: null, isLoading: false, error: null });
+              set({ user: null, profile: null, isLoading: false, isInitialized: true, error: null });
               return;
             }
-            set({ profile: null, isLoading: false, error: userError.message });
+            set({ user: null, profile: null, isLoading: false, isInitialized: true, error: userError.message });
             console.error('Error getting authenticated user:', userError);
             return;
           }
 
           if (!authUser?.id) {
             // No authenticated user, clear profile state
-            set({ profile: null, isLoading: false, error: null });
+            set({ user: null, profile: null, isLoading: false, isInitialized: true, error: null });
             return;
           }
+
+          const syncedUser: AuthUser = {
+            id: authUser.id,
+            email: authUser.email || '',
+            emailConfirmed: Boolean(authUser.email_confirmed_at ?? true),
+          };
 
           // If there's an authenticated user, fetch their profile from the 'profiles' table
           const { data: profileData, error: profileError } = await supabase
@@ -178,48 +258,63 @@ export const useAuthStore = create<AuthState>()(
             // If profile doesn't exist, create one from auth user data
             if (profileError.code === 'PGRST116') {
               console.log('Profile not found, creating from auth user data');
-              const newProfile = {
+              const newProfile: UserProfile = {
                 id: authUser.id,
                 email: authUser.email || '',
-                full_name: authUser.user_metadata?.full_name || null,
+                full_name: authUser.user_metadata?.full_name || undefined,
                 created_at: authUser.created_at,
               };
-              
+
               set({
-                profile: newProfile as UserProfile,
+                user: syncedUser,
+                profile: newProfile,
                 error: null,
                 isLoading: false,
+                isInitialized: true,
               });
               return;
             }
-            
+
             set({
+              user: syncedUser,
               profile: null,
               error: profileError.message,
               isLoading: false,
+              isInitialized: true,
             });
             console.error('Error fetching profile data:', profileError);
             return;
           }
 
           // If profile data is successfully fetched
+          const loaded = profileData as unknown as UserProfile;
+          const prevUserId = get().user?.id;
           set({
+            user: syncedUser,
             profile: {
-              id: profileData.id,
-              email: profileData.email,
-              full_name: profileData.full_name || null,
-              created_at: profileData.created_at,
-            } as UserProfile,
+              id: loaded.id,
+              email: loaded.email,
+              full_name: loaded.full_name || undefined,
+              phone_number: loaded.phone_number,
+              avatar_url: loaded.avatar_url,
+              created_at: loaded.created_at,
+            },
             error: null,
             isLoading: false,
+            isInitialized: true,
           });
+          if (prevUserId !== syncedUser.id) {
+            void realtimeClient.refreshAuth();
+          }
         } catch (error) {
           // Catch any unexpected errors during the process
           console.error('Unexpected error in loadProfile:', error);
           set({
+            user: null,
             profile: null,
             error: (error as Error).message,
             isLoading: false,
+            isInitialized: true,
           });
         }
       },
@@ -239,7 +334,7 @@ export const useAuthStore = create<AuthState>()(
             .update({
               ...updates,
               updated_at: new Date().toISOString(),
-            })
+            } as never)
             .eq('id', currentProfile.id);
 
           if (error) {
@@ -248,7 +343,7 @@ export const useAuthStore = create<AuthState>()(
           }
 
           await get().loadProfile();
-        } catch (error) {
+        } catch {
           set({ isLoading: false });
         }
       },
@@ -266,8 +361,9 @@ export const useAuthStore = create<AuthState>()(
             set({ error: (error as Error).message, isLoading: false });
             throw error;
           }
-          set({ profile: null, isLoading: false });
-        } catch (error) {
+          realtimeClient.disconnect();
+          set({ user: null, profile: null, isLoading: false });
+        } catch {
           set({ isLoading: false });
         }
       },
@@ -275,10 +371,8 @@ export const useAuthStore = create<AuthState>()(
     {
       name: 'auth-store',
       partialize: (state) => ({
+        user: state.user,
         profile: state.profile,
-        isLoading: state.isLoading,
-        error: state.error,
-        message: state.message,
       }),
     }
   )

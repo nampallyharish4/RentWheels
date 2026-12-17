@@ -3,12 +3,12 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
 
 const PublicRoute: React.FC = () => {
-  const { profile, isLoading } = useAuthStore();
+  const { profile, isInitialized } = useAuthStore();
   const location = useLocation();
 
-  // If still loading, don't render anything yet
-  if (isLoading) {
-    return null; // Or a loading spinner
+  // Wait only for initial auth check so active form submissions don't unmount <Outlet />
+  if (!isInitialized) {
+    return null;
   }
 
   if (profile) {

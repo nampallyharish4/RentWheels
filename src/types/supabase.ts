@@ -70,6 +70,7 @@ export interface Database {
           end_date: string;
           total_price: number;
           status: string;
+          owner_decision: string;
           pickup_address: string;
           dropoff_address: string;
           payment_id: string | null;
@@ -84,6 +85,7 @@ export interface Database {
           end_date: string;
           total_price: number;
           status?: string;
+          owner_decision?: string;
           pickup_address: string;
           dropoff_address: string;
           payment_id?: string | null;
@@ -98,9 +100,39 @@ export interface Database {
           end_date?: string;
           total_price?: number;
           status?: string;
+          owner_decision?: string;
           pickup_address?: string;
           dropoff_address?: string;
           payment_id?: string | null;
+        };
+      };
+      booking_messages: {
+        Row: {
+          id: string;
+          created_at: string;
+          booking_id: string;
+          sender_id: string;
+          sender_name: string;
+          sender_role: string;
+          content: string;
+        };
+        Insert: {
+          id?: string;
+          created_at?: string;
+          booking_id: string;
+          sender_id: string;
+          sender_name?: string;
+          sender_role?: string;
+          content: string;
+        };
+        Update: {
+          id?: string;
+          created_at?: string;
+          booking_id?: string;
+          sender_id?: string;
+          sender_name?: string;
+          sender_role?: string;
+          content?: string;
         };
       };
       payments: {

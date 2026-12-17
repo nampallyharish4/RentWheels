@@ -27,7 +27,7 @@ const LoginForm: React.FC = () => {
     try {
       await login(data.email, data.password);
       navigate('/dashboard');
-    } catch (err) {
+    } catch {
       // Error is handled by the store
     }
   };

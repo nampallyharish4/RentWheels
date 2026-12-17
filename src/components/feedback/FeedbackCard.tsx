@@ -16,28 +16,26 @@ const FeedbackCard: React.FC<FeedbackCardProps> = ({
   date,
 }) => {
   return (
-    <Card className="w-full">
+    <Card className="w-full h-full">
       <CardContent className="p-6">
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-lg font-semibold text-secondary-900">{name}</h3>
-            <span className="text-sm text-secondary-500">{date}</span>
-          </div>
-          <div className="flex items-center mb-3">
-            {[...Array(5)].map((_, index) => (
-              <Star
-                key={index}
-                size={16}
-                className={`${
-                  index < rating
-                    ? 'text-yellow-400 fill-yellow-400'
-                    : 'text-secondary-300'
-                }`}
-              />
-            ))}
-          </div>
-          <p className="text-secondary-600 text-sm">{comment}</p>
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="text-base font-bold text-secondary-900">{name}</h3>
+          <span className="text-xs text-secondary-500">{date}</span>
         </div>
+        <div className="flex items-center gap-0.5 mb-3">
+          {[...Array(5)].map((_, index) => (
+            <Star
+              key={index}
+              size={14}
+              className={
+                index < rating
+                  ? 'text-primary-600 fill-primary-600'
+                  : 'text-secondary-300'
+              }
+            />
+          ))}
+        </div>
+        <p className="text-secondary-600 text-sm leading-relaxed">{comment}</p>
       </CardContent>
     </Card>
   );

@@ -35,49 +35,48 @@ const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto">
-      <div className="flex min-h-screen items-center justify-center p-4 text-center">
-        {/* Overlay */}
+      <div className="flex min-h-screen items-center justify-center p-4">
         <div
-          className="fixed inset-0 bg-black bg-opacity-30 transition-opacity"
+          className="fixed inset-0 bg-secondary-950/60 backdrop-blur-xs transition-opacity"
           onClick={onClose}
         />
 
-        {/* Modal */}
-        <div className="relative transform overflow-hidden rounded-lg bg-white px-4 pb-4 pt-5 text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-lg sm:p-6">
-          <div className="sm:flex sm:items-start">
-            <div className="mx-auto flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-red-100 sm:mx-0 sm:h-10 sm:w-10">
-              <AlertTriangle className="h-6 w-6 text-red-600" />
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="relative z-10 overflow-hidden rounded-sm bg-white border border-secondary-200 p-6 shadow-card-hover w-full max-w-lg"
+        >
+          <div className="sm:flex sm:items-start gap-4">
+            <div className="mx-auto flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-sm bg-red-50 border border-red-200 sm:mx-0">
+              <AlertTriangle className="h-5 w-5 text-red-600" />
             </div>
-            <div className="mt-3 text-center sm:ml-4 sm:mt-0 sm:text-left">
-              <h3 className="text-lg font-semibold leading-6 text-gray-900">
+            <div className="mt-3 text-center sm:mt-0 sm:text-left">
+              <h3 className="text-lg font-bold text-secondary-900">
                 Delete Account
               </h3>
-              <div className="mt-2">
-                <p className="text-sm text-gray-500">
-                  Are you sure you want to delete your account? This action
-                  cannot be undone. All your data will be permanently removed
-                  from our servers forever.
-                </p>
-              </div>
+              <p className="mt-2 text-sm text-secondary-600 leading-relaxed">
+                Are you sure you want to delete your account? This action cannot
+                be undone. All your data will be permanently removed.
+              </p>
 
               {error && (
-                <div className="mt-2 rounded-md bg-red-50 p-3">
+                <div className="mt-3 rounded-sm border border-red-200 bg-red-50 p-3">
                   <p className="text-sm text-red-700">{error}</p>
                 </div>
               )}
             </div>
           </div>
 
-          <div className="mt-5 sm:mt-4 sm:flex sm:flex-row-reverse gap-3">
+          <div className="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+            <Button onClick={onClose} variant="outline" disabled={isDeleting}>
+              Cancel
+            </Button>
             <Button
               onClick={handleDeleteAccount}
               isLoading={isDeleting}
               variant="danger"
             >
               Delete Account
-            </Button>
-            <Button onClick={onClose} variant="outline" disabled={isDeleting}>
-              Cancel
             </Button>
           </div>
         </div>

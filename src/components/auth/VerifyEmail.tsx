@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Mail, AlertCircle, CheckCircle } from 'lucide-react';
 import Button from '../ui/Button';
 import Card, { CardContent, CardHeader, CardFooter } from '../ui/Card';
@@ -8,7 +8,6 @@ import { supabase } from '../../lib/supabase';
 
 const VerifyEmail: React.FC = () => {
   const { user } = useAuthStore();
-  const navigate = useNavigate();
   const [isResending, setIsResending] = useState(false);
   const [resendStatus, setResendStatus] = useState<{
     success?: string;
